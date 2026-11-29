@@ -1526,11 +1526,11 @@ export function ScreeningTable({
           </div>
         </div>
 
-        <div className="table-scroll-container min-h-[260px] max-h-[580px] overflow-y-auto overflow-x-auto">
-          <table className="w-full text-left border-collapse tabular-nums">
+        <div className="table-scroll-container min-h-[260px] max-h-[580px] overflow-y-auto overflow-x-auto xl:overflow-x-visible">
+          <table className="w-full table-auto text-left border-collapse tabular-nums">
             <thead className="sticky top-0 z-20 bg-[#FAF9F6] shadow-xs">
               <tr className="border-b border-[#E4E2DD] bg-[#FAF9F6] text-[11px] font-bold text-neutral-500 select-none">
-                <th className="py-2.5 px-2.5 w-9 text-center">
+                <th className="py-2.5 px-1.5 w-8 text-center align-middle">
                   <button
                     type="button"
                     onClick={handleToggleSelectVisibleSample}
@@ -1544,8 +1544,8 @@ export function ScreeningTable({
                     )}
                   </button>
                 </th>
-                <th className="py-2.5 px-2.5 w-[88px]">Ticker</th>
-                <th className="py-2.5 px-2.5 min-w-[250px]">
+                <th className="py-2.5 px-2 w-[76px] align-middle">Ticker</th>
+                <th className="py-2.5 px-2 max-w-[235px] xl:max-w-[265px] align-middle">
                   <MetricTooltip
                     label="Emiten & Sektor (σ · β · GP/A · ROE)"
                     title="Profil Risiko, Gross Profitability (GP/A Novy-Marx) & Dividen Emiten"
@@ -1555,13 +1555,13 @@ export function ScreeningTable({
                 </th>
                 <th
                   onClick={() => handleSort('lastPrice')}
-                  className="py-2.5 px-2.5 text-right cursor-pointer hover:text-[#D97706]"
+                  className="py-2.5 px-2 text-right align-middle cursor-pointer hover:text-[#D97706] whitespace-nowrap"
                 >
                   Last Px &amp; Return {renderSortIcon('lastPrice')}
                 </th>
                 <th
                   onClick={() => handleSort('dmuLowVolScore')}
-                  className="py-2.5 px-2 text-center cursor-pointer hover:text-[#D97706]"
+                  className="py-2.5 px-1.5 w-11 xl:w-12 text-center align-middle cursor-pointer hover:text-[#D97706] whitespace-nowrap"
                 >
                   <MetricTooltip
                     label="Low-Vol"
@@ -1574,7 +1574,7 @@ export function ScreeningTable({
                 </th>
                 <th
                   onClick={() => handleSort('dmuMomScore')}
-                  className="py-2.5 px-2 text-center cursor-pointer hover:text-[#D97706]"
+                  className="py-2.5 px-1.5 w-11 xl:w-12 text-center align-middle cursor-pointer hover:text-[#D97706] whitespace-nowrap"
                 >
                   <MetricTooltip
                     label="Mom Live"
@@ -1587,7 +1587,7 @@ export function ScreeningTable({
                 </th>
                 <th
                   onClick={() => handleSort('dmuValueScore')}
-                  className="py-2.5 px-2 text-center cursor-pointer hover:text-[#D97706]"
+                  className="py-2.5 px-1.5 w-11 xl:w-12 text-center align-middle cursor-pointer hover:text-[#D97706] whitespace-nowrap"
                 >
                   <MetricTooltip
                     label="Value"
@@ -1600,7 +1600,7 @@ export function ScreeningTable({
                 </th>
                 <th
                   onClick={() => handleSort('dmuSizeScore')}
-                  className="py-2.5 px-2 text-center cursor-pointer hover:text-[#D97706]"
+                  className="py-2.5 px-1.5 w-11 xl:w-12 text-center align-middle cursor-pointer hover:text-[#D97706] whitespace-nowrap"
                 >
                   <MetricTooltip
                     label="Size/Liq"
@@ -1613,10 +1613,10 @@ export function ScreeningTable({
                 </th>
                 <th
                   onClick={() => handleSort('dmuCompositeScore')}
-                  className="py-2.5 px-2.5 text-center cursor-pointer hover:text-[#D97706] bg-[#FAF9F6]"
+                  className="py-2.5 px-1.5 w-14 text-center align-middle cursor-pointer hover:text-[#D97706] bg-[#FAF9F6] whitespace-nowrap"
                 >
                   <MetricTooltip
-                    label="Skor Total"
+                    label="Total"
                     title="Skor Rapor Total 4-Faktor (Skala 1–10)"
                     laymanExplanation="Nilai gabungan dari keempat faktor untuk mengurutkan saham terbaik di Bursa Efek Indonesia."
                     practicalGuide="≥ 7,2 = Sangat Unggul (Hijau); 5,5–7,1 = Menengah; < 5,2 = Hindari (Merah)."
@@ -1624,7 +1624,7 @@ export function ScreeningTable({
                   />
                   {renderSortIcon('dmuCompositeScore')}
                 </th>
-                <th className="py-2.5 px-2.5 text-center">
+                <th className="py-2.5 px-1.5 w-[84px] text-center align-middle whitespace-nowrap">
                   <MetricTooltip
                     label={`Buffer ${rebalanceBufferPct}%`}
                     title="Zona Rekomendasi Rebalancing Buffer"
@@ -1632,8 +1632,8 @@ export function ScreeningTable({
                     align="right"
                   />
                 </th>
-                <th className="py-2.5 px-2.5 text-center w-[150px]">
-                  Inspect &amp; Aksi HSC
+                <th className="py-2.5 px-2 text-center align-middle w-[108px] whitespace-nowrap">
+                  Aksi
                 </th>
               </tr>
             </thead>
@@ -1662,7 +1662,7 @@ export function ScreeningTable({
                         !isStockLiquid || stock.isHscFlagged ? 'opacity-80' : ''
                       } ${isSelectedForCompare ? 'bg-[#FAF9F6]/90' : ''}`}
                     >
-                      <td className="py-2.5 px-2.5 text-center">
+                      <td className="py-2.5 px-1.5 text-center">
                         <button
                           type="button"
                           onClick={() => handleToggleCompareTicker(stock.ticker)}
@@ -1677,7 +1677,7 @@ export function ScreeningTable({
                         </button>
                       </td>
 
-                      <td className="py-2.5 px-2.5 font-bold text-[#D97706] bb-amber whitespace-nowrap">
+                      <td className="py-2.5 px-2 font-bold text-[#D97706] bb-amber whitespace-nowrap">
                         <div className="flex flex-wrap items-center gap-1">
                           <span>{stock.ticker}</span>
                           {stock.hscSource === 'KSEI_OFFICIAL' && stock.kseiHscConcentrationPct ? (
@@ -1688,7 +1688,7 @@ export function ScreeningTable({
                                   .toFixed(3)
                                   .replace('.', ',')}%`
                               }
-                              className={`inline-flex items-center px-1.5 py-0.5 text-[9px] font-bold rounded-xs uppercase ${
+                              className={`inline-flex items-center px-1 py-0.5 text-[8.5px] font-bold rounded-xs uppercase ${
                                 stock.hscTier === 'KSEI_DIVIDEND_PENALTY'
                                   ? 'text-[#B45309] bg-[#F59E0B]/15 border border-[#F59E0B]/50'
                                   : 'text-[#9E2A2B] bg-[#E11D48]/15 border border-[#E11D48]/50'
@@ -1702,9 +1702,9 @@ export function ScreeningTable({
                                 stock.hscReason ||
                                 'Suspect HSC / Early Warning Quant (Pra-Rilis BEI)'
                               }
-                              className="inline-flex items-center px-1.5 py-0.5 text-[9px] font-bold text-[#9E2A2B] bg-[#E11D48]/15 border border-[#E11D48]/50 rounded-xs uppercase"
+                              className="inline-flex items-center px-1 py-0.5 text-[8.5px] font-bold text-[#9E2A2B] bg-[#E11D48]/15 border border-[#E11D48]/50 rounded-xs uppercase"
                             >
-                              SUSPECT HSC
+                              SUSPECT
                             </span>
                           ) : stock.isHscFlagged ? (
                             <span
@@ -1712,7 +1712,7 @@ export function ScreeningTable({
                                 stock.hscReason ||
                                 'Terindikasi HSC (High Shareholding Concentration) — Diblokir dari Top Decile Buy'
                               }
-                              className="inline-flex items-center px-1.5 py-0.5 text-[9px] font-bold text-[#9E2A2B] bg-[#E11D48]/15 border border-[#E11D48]/50 rounded-xs uppercase"
+                              className="inline-flex items-center px-1 py-0.5 text-[8.5px] font-bold text-[#9E2A2B] bg-[#E11D48]/15 border border-[#E11D48]/50 rounded-xs uppercase"
                             >
                               HSC
                             </span>
@@ -1723,10 +1723,10 @@ export function ScreeningTable({
                         </span>
                       </td>
 
-                      {/* Emiten, Sector, Dividend/Catalyst/Illiquid/HSC Badges & Dedicated New Line for σ · β · GP/A · ROE */}
-                      <td className="py-2.5 px-2.5 min-w-[250px]">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="font-bold text-[#111315] text-xs leading-snug">
+                      {/* Emiten, Sector, Compact Badges & Dedicated Wrapped Line for σ · β · GP/A · ROE */}
+                      <td className="py-2.5 px-2 max-w-[235px] xl:max-w-[265px]">
+                        <div className="flex flex-wrap items-center gap-1">
+                          <span className="font-bold text-[#111315] text-xs leading-snug break-words">
                             {stock.name}
                           </span>
                           {stock.isCatalystActive && (
@@ -1737,7 +1737,7 @@ export function ScreeningTable({
                               }
                               className="inline-flex items-center px-1.5 py-0.5 text-[9.5px] font-mono font-extrabold text-[#FFFFFF] bg-[#0D5C46] border border-[#059669] rounded-xs whitespace-nowrap"
                             >
-                              {stock.catalystBadgeLabel || 'CATALYST ACTIVE'}
+                              {stock.catalystBadgeLabel || 'CATALYST'}
                             </span>
                           )}
                           {divYield > 0 && (
@@ -1750,8 +1750,8 @@ export function ScreeningTable({
                               className="inline-flex items-center px-1.5 py-0.5 text-[10px] font-bold text-[#0D5C46] bg-[#059669]/10 border border-[#059669]/35 rounded-xs whitespace-nowrap"
                             >
                               {(stock.dynamicBuybackYieldPct ?? 0) > 0
-                                ? `TSY ${(divYield + (stock.dynamicBuybackYieldPct ?? 0)).toFixed(2)}%`
-                                : `DIV ${divYield.toFixed(2)}%`}
+                                ? `TSY ${(divYield + (stock.dynamicBuybackYieldPct ?? 0)).toFixed(1)}%`
+                                : `DIV ${divYield.toFixed(1)}%`}
                             </span>
                           )}
                           {accrualPen > 0.3 && (
@@ -1779,16 +1779,8 @@ export function ScreeningTable({
                                   : 'text-[#9E2A2B] bg-[#E11D48]/10 border-[#E11D48]/35'
                               }`}
                             >
-                              Top-10: {stock.kseiHscConcentrationPct.toFixed(2).replace('.', ',')}%
-                              {stock.kseiHscIsNew ? ' · BARU' : ''}
-                              {stock.kseiHscFootnote && stock.kseiHscFootnote !== 'NONE'
-                                ? ` · ${formatKseiFootnoteShortLabel(stock.kseiHscFootnote)}`
-                                : ''}
-                              {stock.hscTier === 'KSEI_DIVIDEND_PENALTY'
-                                ? ` · Penalti -${(stock.kseiHscScorePenaltyPts ?? 0.45)
-                                    .toFixed(2)
-                                    .replace('.', ',')}`
-                                : ' · BLOKIR'}
+                              KSEI {stock.kseiHscConcentrationPct.toFixed(1).replace('.', ',')}%
+                              {stock.hscTier === 'KSEI_DIVIDEND_PENALTY' ? ' · Penalti' : ' · BLOKIR'}
                             </span>
                           )}
                           {stock.hscTier === 'EARLY_WARNING_SUSPECT' && (
@@ -1799,7 +1791,7 @@ export function ScreeningTable({
                               }
                               className="inline-flex items-center px-1.5 py-0.5 text-[10px] font-bold text-[#9E2A2B] bg-[#E11D48]/10 border border-[#E11D48]/35 rounded-xs whitespace-nowrap"
                             >
-                              SUSPECT HSC · Early Warning
+                              SUSPECT HSC
                             </span>
                           )}
                           {stock.isHscFlagged &&
@@ -1821,21 +1813,21 @@ export function ScreeningTable({
                             </span>
                           )}
                         </div>
-                        <div className="text-[11px] text-[#0284C7] bb-cyan font-semibold mt-0.5">
+                        <div className="text-[11px] text-[#0284C7] bb-cyan font-semibold mt-0.5 truncate">
                           {stock.sector}
                         </div>
-                        <div className="text-[11px] text-neutral-500 whitespace-nowrap mt-0.5">
+                        <div className="text-[10.5px] text-neutral-500 leading-tight mt-0.5 flex flex-wrap items-center gap-x-1">
                           <span>σ {stock.volatilityAnn}%</span>
-                          <span> · </span>
+                          <span>·</span>
                           <span>β {stock.beta1Y.toFixed(2)}x</span>
-                          <span> · </span>
+                          <span>·</span>
                           <span className="text-[#0284C7] font-semibold">GP/A {gpToAssets.toFixed(1)}%</span>
-                          <span> · </span>
+                          <span>·</span>
                           {stock.isCatalystActive &&
                           stock.forwardAnnualizedRoePct &&
                           stock.forwardAnnualizedRoePct > stock.roe ? (
                             <span className="text-[#0D5C46] font-semibold">
-                              Fwd ROE {stock.forwardAnnualizedRoePct.toFixed(1)}% (Trail {stock.roe.toFixed(1)}%)
+                              Fwd ROE {stock.forwardAnnualizedRoePct.toFixed(1)}%
                             </span>
                           ) : (
                             <span>ROE {stock.roe.toFixed(1)}%</span>
@@ -1844,7 +1836,7 @@ export function ScreeningTable({
                       </td>
 
                       {/* Last Px, Previous Close, Clickable On-Demand Sync Icon & Independent 1D vs 30D Colors (2 Decimals) */}
-                      <td className="py-2.5 px-2.5 text-right whitespace-nowrap">
+                      <td className="py-2.5 px-2 text-right whitespace-nowrap">
                         {stock.lastPrice > 0 ? (
                           <>
                             <div className="flex items-center justify-end gap-1.5">
@@ -1903,7 +1895,7 @@ export function ScreeningTable({
                               <span className="text-neutral-400"> (30D: </span>
                               <span className={is30DPos ? 'text-[#0D5C46]' : 'text-[#9E2A2B]'}>
                                 {is30DPos ? '+' : ''}
-                                {stock.return30D.toFixed(2)}%
+                                {stock.return30D.toFixed(1)}%
                               </span>
                               <span className="text-neutral-400">)</span>
                             </div>
@@ -1922,24 +1914,24 @@ export function ScreeningTable({
                         )}
                       </td>
 
-                      {/* Center-Aligned Indicator Values */}
-                      <td className="py-2.5 px-2 text-center whitespace-nowrap font-semibold text-[#111315]">
+                      {/* Center-Aligned Compact Indicator Score Values */}
+                      <td className="py-2.5 px-1.5 w-11 xl:w-12 text-center whitespace-nowrap font-semibold text-[#111315] tabular-nums">
                         {stock.dmuLowVolScore.toFixed(1)}
                       </td>
 
-                      <td className="py-2.5 px-2 text-center whitespace-nowrap font-semibold text-[#111315]">
+                      <td className="py-2.5 px-1.5 w-11 xl:w-12 text-center whitespace-nowrap font-semibold text-[#111315] tabular-nums">
                         {stock.dmuMomScore.toFixed(1)}
                       </td>
 
-                      <td className="py-2.5 px-2 text-center whitespace-nowrap font-semibold text-[#111315]">
+                      <td className="py-2.5 px-1.5 w-11 xl:w-12 text-center whitespace-nowrap font-semibold text-[#111315] tabular-nums">
                         {stock.dmuValueScore.toFixed(1)}
                       </td>
 
-                      <td className="py-2.5 px-2 text-center whitespace-nowrap font-semibold text-[#111315]">
+                      <td className="py-2.5 px-1.5 w-11 xl:w-12 text-center whitespace-nowrap font-semibold text-[#111315] tabular-nums">
                         {stock.dmuSizeScore.toFixed(1)}
                       </td>
 
-                      <td className="py-2.5 px-2.5 text-center bg-[#FAF9F6] whitespace-nowrap">
+                      <td className="py-2.5 px-1.5 w-14 text-center bg-[#FAF9F6] whitespace-nowrap tabular-nums">
                         <span
                           className={`text-sm font-bold ${
                             stock.dmuCompositeScore >= 7.2
@@ -1951,15 +1943,15 @@ export function ScreeningTable({
                         >
                           {stock.dmuCompositeScore.toFixed(2)}
                         </span>
-                        <span className="text-[10px] text-neutral-400">/10</span>
+                        <span className="text-[9.5px] text-neutral-400">/10</span>
                       </td>
 
-                      <td className="py-2.5 px-2.5 text-center text-[11px] whitespace-nowrap">
+                      <td className="py-2.5 px-1.5 w-[84px] text-center text-[10.5px] whitespace-nowrap">
                         <span className={zoneMeta.color}>{zoneMeta.text}</span>
                       </td>
 
-                      <td className="py-2.5 px-2.5 text-center whitespace-nowrap">
-                        <div className="inline-flex items-center gap-1.5">
+                      <td className="py-2.5 px-2 w-[108px] text-center whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1">
                           <button
                             type="button"
                             onClick={() =>
@@ -1968,7 +1960,7 @@ export function ScreeningTable({
                                 : setInspectedTicker(stock.ticker)
                             }
                             title={`Inspect Fundamental Kualitas Moat & OOS + Analisis AI & Berita Terkini ${stock.ticker}`}
-                            className="inline-flex items-center gap-1 px-2 py-1 text-[10px] font-bold bg-[#D97706]/10 hover:bg-[#D97706] text-[#D97706] hover:text-white border border-[#D97706]/40 rounded-xs transition-colors cursor-pointer"
+                            className="inline-flex items-center gap-1 px-1.5 py-1 text-[10px] font-bold bg-[#D97706]/10 hover:bg-[#D97706] text-[#D97706] hover:text-white border border-[#D97706]/40 rounded-xs transition-colors cursor-pointer"
                           >
                             <Scale className="w-3 h-3" />
                             <span>Inspect</span>
@@ -1993,16 +1985,16 @@ export function ScreeningTable({
                                 : 'bg-[#FAF9F6] text-neutral-500 border-[#E4E2DD] hover:text-[#9E2A2B] hover:border-[#E11D48]'
                             }`}
                           >
-                            <ShieldAlert className="w-3.5 h-3.5" />
+                            <ShieldAlert className="w-3 h-3" />
                           </button>
 
                           <button
                             type="button"
                             onClick={() => onRemoveStock(stock.ticker)}
-                            title={`Hapus ${stock.ticker}`}
-                            className="text-neutral-400 hover:text-[#9E2A2B] transition-colors cursor-pointer p-1"
+                            title={`Hapus ${stock.ticker} dari tabel`}
+                            className="p-1 rounded-xs border border-[#E4E2DD] bg-[#FAF9F6] text-neutral-400 hover:text-[#9E2A2B] hover:border-[#E11D48]/50 transition-colors cursor-pointer"
                           >
-                            <Trash2 className="w-3.5 h-3.5 inline" />
+                            <Trash2 className="w-3 h-3" />
                           </button>
                         </div>
                       </td>

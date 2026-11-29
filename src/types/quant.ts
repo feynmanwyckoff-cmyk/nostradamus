@@ -485,6 +485,10 @@ export interface JoeliardiOosEvaluation {
   // FASE 2: SINGLE SOURCE OF TRUTH SECTOR CLASSIFICATION & PROFILE
   sectorClassification?: import('../utils/sectorClassifier').SectorClassificationResult;
   isQualityCompounderOverride?: boolean;
+  // ANCHORED EFFECTIVE ROE & STRUCTURAL BREAK DETECTOR
+  effectiveModelRoePct?: number;
+  impliedFairPbvAtIntrinsic?: number;
+  structuralBreakReport?: StructuralBreakReport;
   // PRE-RENDER FINANCIAL AUDITOR REPORT (runFinancialAudit)
   financialAuditReport?: FinancialAuditReport;
   // FASE 1: IMMUTABLE SINGLE SOURCE OF TRUTH (SSOT) DECISION OBJECT
@@ -499,7 +503,24 @@ export type FinancialAuditFlag =
   | 'MULTIPLE_CONSISTENCY_RECONCILED'
   | 'TSY_NO_DOUBLE_COUNT_VERIFIED'
   | 'DATA_CONFIDENCE_DOWNGRADED_MISSING_METRICS'
-  | 'STATARB_NO_FUNDAMENTAL_PEER';
+  | 'STATARB_NO_FUNDAMENTAL_PEER'
+  | 'STRUCTURAL_REGIME_BREAK_DETECTED'
+  | 'ROE_BELOW_KE_INVARIANT_ENFORCED'
+  | 'SINGLE_VERDICT_HIERARCHY_VERIFIED';
+
+export interface StructuralBreakReport {
+  isStructuralBreakDetected: boolean;
+  triggers: string[];
+  roeTtmPct: number;
+  historicalRoePct: number;
+  roeDropRatioPct: number;
+  currentPbv: number;
+  historicalPbv5YMean: number;
+  pbvDiscountVsHistBandPct: number;
+  revenueOrAssetContractionPct: number;
+  bannerText: string;
+  suppressHistoricalZScoreBuySignal: boolean;
+}
 
 export interface FinancialAuditReport {
   ticker: string;
@@ -523,6 +544,14 @@ export interface FinancialAuditReport {
   dataConfidenceScore: number; // 0 - 100
   missingOrStaleMetrics: string[];
   auditSummaryBannerText?: string;
+  // Check 4: Anchored ROE < Ke Hard Invariant, Structural Break & Single-Verdict Hierarchy
+  effectiveModelRoePct?: number;
+  roeTtmPct?: number;
+  costOfEquityKePct?: number;
+  isRoeBelowKeInvariantEnforced?: boolean;
+  isStructuralBreakDetected?: boolean;
+  structuralBreakBannerText?: string;
+  isSingleVerdictHierarchyVerified?: boolean;
 }
 
 /**

@@ -4956,8 +4956,13 @@ export function buildDeepAnalyticalConvictionReport(params: {
   const trailingRoePct =
     ledger?.roeTTM ?? joeliardiEval.trailingRoePct ?? stock.trailingRoePct ?? stock.roe;
   const roeTtmPct = trailingRoePct;
+  const effectiveModelRoePct =
+    joeliardiEval.effectiveModelRoePct ?? roeTtmPct;
   const excessReturnPct =
-    joeliardiEval.excessReturnSpreadPct ?? Number((roeTtmPct - dynKe).toFixed(2));
+    joeliardiEval.excessReturnSpreadPct ?? Number((effectiveModelRoePct - dynKe).toFixed(2));
+  const isStructuralBreakDetected = Boolean(
+    joeliardiEval.structuralBreakReport?.isStructuralBreakDetected
+  );
 
   const secProfile = joeliardiEval.sectorMethodologyProfile;
   const isFinancialsSector = secProfile?.regime === 'FINANCIALS';
@@ -4975,13 +4980,15 @@ export function buildDeepAnalyticalConvictionReport(params: {
     isDefensiveDiscountAnomaly: isDefensiveDiscountAnomaly && isHighConvictionEligible,
     isCyclicalStrongBuyZScore:
       isHighConvictionEligible &&
+      !isStructuralBreakDetected &&
+      roeTtmPct >= dynKe &&
       joeliardiEval.valuationModuleRoute === 'PURE_CYCLICAL' &&
       (joeliardiEval.pbvZScore ?? stock.pbvZScore ?? 0) <= -1.5,
     pbvZScore: joeliardiEval.pbvZScore ?? stock.pbvZScore,
     hasActiveBuyback,
     hasActiveCatalyst: Boolean(joeliardiEval.isCatalystActive ?? stock.hasActiveCatalyst),
     earningsGrowthYoYPct,
-    forwardRoePct: roeTtmPct,
+    forwardRoePct: effectiveModelRoePct,
     costOfEquityPct: dynKe,
     marginOfSafetyPct: joeliardiEval.marginOfSafetyPct,
     dmuCompositeScore: stock.dmuCompositeScore,
@@ -5012,8 +5019,8 @@ export function buildDeepAnalyticalConvictionReport(params: {
   const isQualityFairValue = decisionState === 'ACCUMULATE_QUALITY_FAIR_VALUE';
 
   const coreQualityMetricText = isFinancialsSector
-    ? `ROE TTM ${roeTtmPct.toFixed(1)}% vs Ke ${dynKe.toFixed(2)}% (Spread ${excessReturnPct >= 0 ? '+' : ''}${excessReturnPct.toFixed(1)}%) · True ROA ${trueRoaPct.toFixed(2)}% · Asset/Eq ${assetLeverageRatio.toFixed(2)}x`
-    : `GP/A ${gpToAssets.toFixed(1)}% · OCF/NI ${ocfNi.toFixed(2)}x · ROE TTM ${roeTtmPct.toFixed(1)}%`;
+    ? `Effective ROE ${effectiveModelRoePct.toFixed(1)}% (ROE TTM ${roeTtmPct.toFixed(1)}%) vs Ke ${dynKe.toFixed(2)}% (Spread ${excessReturnPct >= 0 ? '+' : ''}${excessReturnPct.toFixed(1)}%) · True ROA ${trueRoaPct.toFixed(2)}%`
+    : `GP/A ${gpToAssets.toFixed(1)}% · OCF/NI ${ocfNi.toFixed(2)}x · Effective ROE ${effectiveModelRoePct.toFixed(1)}% (ROE TTM ${roeTtmPct.toFixed(1)}%)`;
 
   // FIX 2.2 + POINT 3: Single Source of Truth for Barbell Cap, Standby Allocation & Tranche Sizing
   const maxBarbellCapPct = Number(
@@ -5086,7 +5093,7 @@ export function buildDeepAnalyticalConvictionReport(params: {
     score: finalConvictionScore,
     convictionGrade: finalConvictionGrade,
     sanityStatus: joeliardiEval.sanityReport?.status,
-    isWeakMoat: roeTtmPct < dynKe || Boolean(joeliardiEval.isMoatHaircutApplied),
+    isWeakMoat: effectiveModelRoePct < dynKe || Boolean(joeliardiEval.isMoatHaircutApplied),
     isHscPenaltyActive: stock.hscTier === 'KSEI_DIVIDEND_PENALTY' || Boolean(stock.isHscFlagged),
     isDispersionPenalized: Boolean(joeliardiEval.valuationResult?.isDispersionPenalized),
     isNonOpCatalystRejected: Boolean(joeliardiEval.sanityReport?.flags.includes('CATALYST_UNCONFIRMED_NON_OP')),
@@ -5105,54 +5112,32 @@ export function buildDeepAnalyticalConvictionReport(params: {
     ? `Active Allocation: 0% (Standby) · Proyeksi Plafon Jika Trigger Terpenuhi: Maks. ${maxBarbellCapStr}% (Tranche 1 [${tranche1SharePct}%]: ${tranche1Str}% + Tranche 2 [${tranche2SharePct}%]: ${tranche2Str}%)`
     : `Active Allocation Maks. ${maxBarbellCapStr}% portofolio (Tranche 1 [${tranche1SharePct}%]: ${tranche1Str}% + Tranche 2 [${tranche2SharePct}%]: ${tranche2Str}%)`;
 
-  // Verdict determination (100% Coherent with Header Grade Badge & Execution Thesis)
-  let verdictBadge = `${finalConvictionGrade} · SKOR ${finalConvictionScore}/100 // ${primaryActionLabel}`;
-  let verdictTitle = `${stock.ticker} (${coreQualityMetricText}) — Grade ${finalConvictionGrade} (Skor ${finalConvictionScore}/100): ${primaryActionLabel} (${executionThesis.holdingFactorsExplanation})`;
+  // Verdict determination (100% Coherent with Header Grade Badge & Execution Thesis, concise Sentence case)
+  const verdictBadge = `${finalConvictionGrade} · SKOR ${finalConvictionScore}/100 // ${primaryActionLabel}`;
+  let verdictTitle = `${stock.ticker} berstatus ${primaryActionLabel} (${finalConvictionGrade} · Skor ${finalConvictionScore}/100) — ${executionThesis.holdingFactorsExplanation}`;
   if (stock.isHscFlagged) {
-    verdictBadge = `${finalConvictionGrade} // ${primaryActionLabel}`;
-    verdictTitle = `Komite Investasi tidak menyarankan pembelian ${stock.ticker} karena terdeteksi fluktuasi harga spekulatif (HSC) di luar kewajaran fundamental (Active Allocation: 0% Standby)`;
+    verdictTitle = `Komite Investasi menahan akumulasi ${stock.ticker} karena terdeteksi fluktuasi harga spekulatif (HSC) di luar kewajaran fundamental.`;
   } else if (joeliardiEval.sanityReport?.status === 'FAIL') {
-    verdictBadge = `${finalConvictionGrade} // ${primaryActionLabel}`;
-    verdictTitle = `Audit Data Fundamental Wajib pada ${stock.ticker}: Terdeteksi flag [${joeliardiEval.sanityReport.flags.join(', ')}] sehingga status Grade A / Core Conviction diblokir (Active Allocation: 0% Standby)`;
-  } else if (isSeedCapped || finalConvictionScore < 65) {
-    verdictBadge = `${finalConvictionGrade} · SKOR ${finalConvictionScore}/100 // ${primaryActionLabel}`;
-    verdictTitle = `Status ${stock.ticker} berada pada ${finalConvictionGrade} (Skor ${finalConvictionScore}/100): ${primaryActionLabel} (${executionThesis.holdingFactorsExplanation}) · ${allocationSummaryText}.`;
-  } else if (
-    finalConvictionGrade === 'B (WATCHLIST / HOLD)' ||
-    (finalConvictionScore >= 65 && finalConvictionScore < 75) ||
-    isStandbyAllocation
-  ) {
-    verdictBadge = `${finalConvictionGrade} · SKOR ${finalConvictionScore}/100 // ${primaryActionLabel}`;
-    verdictTitle = `${stock.ticker} berstatus ${finalConvictionGrade} (Skor ${finalConvictionScore}/100): ${primaryActionLabel}. ${executionThesis.holdingFactorsExplanation} ${allocationSummaryText}.`;
-  } else {
-    verdictBadge = `${finalConvictionGrade} · SKOR ${finalConvictionScore}/100 // ${primaryActionLabel}`;
-    verdictTitle = `Peluang investasi pada ${stock.ticker} (${finalConvictionGrade} · Skor ${finalConvictionScore}/100): ${primaryActionLabel} dengan profitabilitas (${coreQualityMetricText}), ${shareholderYieldLabel} ${totalShareholderYieldPct.toFixed(2)}%, Upside ${upsideDownsidePct >= 0 ? '+' : ''}${upsideDownsidePct.toFixed(1)}% (MoS ${joeliardiEval.marginOfSafetyPct >= 0 ? '+' : ''}${joeliardiEval.marginOfSafetyPct.toFixed(1)}% vs Syarat Min. ${dynamicRequiredMosPct.toFixed(1)}%), dan ${allocationSummaryText}.`;
+    verdictTitle = `Audit data fundamental wajib pada ${stock.ticker}: terdeteksi flag [${joeliardiEval.sanityReport.flags.join(', ')}] sehingga status Core Conviction diblokir.`;
   }
-
-  // Contextual Direct Analysis (Synchronized with Single Source of Truth ValuationLedger & Execution Thesis)
-  const actionSummaryPhrase = `BERSTATUS ${primaryActionLabel}${
-    finalConvictionGrade === 'B (WATCHLIST / HOLD)' || isStandbyAllocation
-      ? ` (${executionThesis.holdingFactorsExplanation})`
-      : ''
-  }`;
 
   let directAnswerSummary = '';
   if (stock.isHscFlagged) {
-    directAnswerSummary = `Hasil Analisis Nostradamus: Saham ${stock.ticker} TIDAK LAYAK DIAKUMULASI (${primaryActionLabel} · Active Allocation: 0% Standby) karena masuk dalam pantauan High Speculative Concentration (${stock.hscReason || 'pergerakan harga tidak didukung kinerja fundamental'}). Meskipun harga bergerak ${stock.change1D >= 0 ? '+' : ''}${stock.change1D}% (1D) dan ${stock.return30D >= 0 ? '+' : ''}${stock.return30D}% (30D), risiko spekulasinya terlalu tinggi bagi portofolio yang mengutamakan keamanan modal.`;
+    directAnswerSummary = `Saham ${stock.ticker} tidak direkomendasikan untuk akumulasi (${primaryActionLabel} · Active Allocation: 0% Standby) karena masuk pantauan High Speculative Concentration (${stock.hscReason || 'pergerakan harga tidak didukung kinerja fundamental'}). Risiko spekulasinya terlalu tinggi bagi portofolio yang mengutamakan keamanan modal.`;
   } else if (isAskingTrapOrHsc) {
     directAnswerSummary = isValueTrapCandidate && !isBuyOnStrengthCatalyst
-      ? `Hasil Audit Value Trap & Anti-Junk QMJ: Meskipun ${stock.ticker} bersih dari indikasi saham gorengan (HSC) dan tampak murah di atas kertas (Implied PER ${joeliardiEval.impliedPer.toFixed(2)}x, Implied PBV ${joeliardiEval.impliedPbv.toFixed(2)}x vs Justified PBV ${justPbvStr}x, Upside +${upsideDownsidePct.toFixed(1)}% / MoS +${joeliardiEval.marginOfSafetyPct.toFixed(1)}%), komite menetapkan status ${primaryActionLabel} (${allocationSummaryText}) karena ${isStructuralUnderperformer ? `ROE TTM (${roeTtmPct.toFixed(1)}%) berada di bawah Dynamic Cost of Equity Ke ${dynKe.toFixed(2)}% (Spot Rf ${sbnBlended.toFixed(2)}%)` : `pergerakan harga 30 hari masih melemah (${stock.return30D}%)`}.`
-      : `Hasil Audit Value Trap & Kualitas Sektor (${secProfile?.regimeBadgeLabel || stock.sector}): Emiten ${stock.ticker} bersih dari indikasi spekulatif (HSC) dengan Grade ${finalConvictionGrade} (Skor ${finalConvictionScore}/100) dan rekomendasi utama ${primaryActionLabel} (${allocationSummaryText}). Upside/Downside ${upsideDownsidePct >= 0 ? '+' : ''}${upsideDownsidePct.toFixed(1)}% (MoS ${joeliardiEval.marginOfSafetyPct >= 0 ? '+' : ''}${joeliardiEval.marginOfSafetyPct.toFixed(1)}%) terhadap Nilai Intrinsik Wajar Rp ${joeliardiEval.intrinsicValueIdr.toLocaleString('id-ID')} (Graham-Joeliardi Floor Rp ${gjFloorIdr.toLocaleString('id-ID')} · Justified PBV ${justPbvStr}x) ditopang oleh ${coreQualityMetricText} serta ${shareholderYieldLabel} ${totalShareholderYieldPct.toFixed(2)}%.`;
+      ? `Meskipun ${stock.ticker} bersih dari indikasi spekulatif (HSC), komite menetapkan status ${primaryActionLabel} karena Effective ROE (${effectiveModelRoePct.toFixed(1)}%, ROE TTM ${roeTtmPct.toFixed(1)}%) berada di bawah Cost of Equity Ke ${dynKe.toFixed(2)}% (Justified PBV ${justPbvStr}x).`
+      : `Emiten ${stock.ticker} bersih dari indikasi spekulatif (HSC) dengan Grade ${finalConvictionGrade} (Skor ${finalConvictionScore}/100) dan status ${primaryActionLabel}. Nilai Wajar Ensemble Rp ${joeliardiEval.intrinsicValueIdr.toLocaleString('id-ID')} (${upsideDownsidePct >= 0 ? '+' : ''}${upsideDownsidePct.toFixed(1)}% Upside/Downside · MoS ${joeliardiEval.marginOfSafetyPct >= 0 ? '+' : ''}${joeliardiEval.marginOfSafetyPct.toFixed(1)}%) ditopang oleh ${coreQualityMetricText}.`;
   } else if (isAskingNews) {
     const topHeadlines = recentNews
       .slice(0, 2)
       .map((n) => `"${stripRawMarkdownArtifacts(n.title)}"`)
       .join(' serta ');
-    directAnswerSummary = `Hasil Evaluasi Dampak Berita & Aksi Korporasi: Sentimen utama ${stock.ticker} dalam 3 bulan terakhir berfokus pada ${topHeadlines || 'perkembangan kinerja operasional dan pembagian dividen'}. ${joeliardiEval.catalystNarrative || ''} Dari kacamata fundamental kuantitatif (${secProfile?.regimeBadgeLabel || stock.sector}), emiten berstatus ${primaryActionLabel} (${allocationSummaryText}) dengan ${coreQualityMetricText} (EPS TTM ~Rp ${joeliardiEval.estimatedEpsIdr.toLocaleString('id-ID')}/saham), Earnings Yield ${earningsYieldPct}% dan ${shareholderYieldLabel} ${totalShareholderYieldPct.toFixed(2)}% terhadap Dynamic Cost of Equity Ke ${dynKe.toFixed(2)}%.`;
+    directAnswerSummary = `Sentimen utama ${stock.ticker} berfokus pada ${topHeadlines || 'perkembangan kinerja operasional dan pembagian dividen'}. Emiten berstatus ${primaryActionLabel} dengan ${coreQualityMetricText} dan ${shareholderYieldLabel} ${totalShareholderYieldPct.toFixed(2)}% terhadap Cost of Equity Ke ${dynKe.toFixed(2)}%.`;
   } else if (isAskingDividendOrCash) {
-    directAnswerSummary = `Hasil Bedah Kualitas Dividen, Buyback & Neraca (${secProfile?.regimeBadgeLabel || stock.sector}): Pada harga pasar Rp ${stock.lastPrice.toLocaleString('id-ID')}, Dividend Yield TTM ${stock.ticker} tercatat sebesar ${forwardDivYield.toFixed(2)}% ditambah Buyback Yield +${(joeliardiEval.dynamicBuybackYieldPct ?? 0).toFixed(2)}% (Net Payout Yield ${netPayoutYieldPct.toFixed(2)}%) menghasilkan ${shareholderYieldLabel} ${totalShareholderYieldPct.toFixed(2)}%. Indikator fundamental inti mencatat ${coreQualityMetricText} dengan rekomendasi utama ${primaryActionLabel} (${allocationSummaryText}).`;
+    directAnswerSummary = `Pada harga pasar Rp ${stock.lastPrice.toLocaleString('id-ID')}, Dividend Yield ${stock.ticker} tercatat ${forwardDivYield.toFixed(2)}% ditambah Buyback Yield +${(joeliardiEval.dynamicBuybackYieldPct ?? 0).toFixed(2)}% menghasilkan ${shareholderYieldLabel} ${totalShareholderYieldPct.toFixed(2)}%. Profil fundamental mencatat ${coreQualityMetricText} dengan status ${primaryActionLabel}.`;
   } else {
-    directAnswerSummary = `Hasil Analisis Nostradamus: Pada harga pasar Rp ${stock.lastPrice.toLocaleString('id-ID')}, tim riset menilai ${stock.ticker} (${valModuleLabel} · Grade ${finalConvictionGrade} · Skor ${finalConvictionScore}/100) ${actionSummaryPhrase}. Pasar menghargai ${stock.ticker} pada Implied PBV ${joeliardiEval.impliedPbv.toFixed(2)}x (vs Justified PBV ${justPbvStr}x) dan Implied PER ${joeliardiEval.impliedPer.toFixed(2)}x (Earnings Yield ${earningsYieldPct}% vs Dynamic Cost of Equity Ke ${dynKe.toFixed(2)}%), dengan profil fundamental ${coreQualityMetricText} (Syarat MoS Dinamis Min. ${dynamicRequiredMosPct.toFixed(1)}%) serta ${shareholderYieldLabel} ${totalShareholderYieldPct.toFixed(2)}%. Nilai Intrinsik Wajar Ensemble ditetapkan pada Rp ${joeliardiEval.intrinsicValueIdr.toLocaleString('id-ID')} (${ledger?.formulaAudit || joeliardiEval.ensembleFormulaAudit || `MoS ${joeliardiEval.marginOfSafetyPct}%`} · Upside/Downside ${upsideDownsidePct >= 0 ? '+' : ''}${upsideDownsidePct.toFixed(1)}% · MoS ${joeliardiEval.marginOfSafetyPct >= 0 ? '+' : ''}${joeliardiEval.marginOfSafetyPct.toFixed(1)}%) dengan Graham-Joeliardi Floor Benchmark di Rp ${gjFloorIdr.toLocaleString('id-ID')} dan ${allocationSummaryText}.`;
+    directAnswerSummary = `Pada harga pasar Rp ${stock.lastPrice.toLocaleString('id-ID')}, ${stock.ticker} (${valModuleLabel} · Grade ${finalConvictionGrade} · Skor ${finalConvictionScore}/100) berstatus ${primaryActionLabel}. Nilai Intrinsik Wajar Ensemble ditetapkan pada Rp ${joeliardiEval.intrinsicValueIdr.toLocaleString('id-ID')} (Upside/Downside ${upsideDownsidePct >= 0 ? '+' : ''}${upsideDownsidePct.toFixed(1)}% · MoS ${joeliardiEval.marginOfSafetyPct >= 0 ? '+' : ''}${joeliardiEval.marginOfSafetyPct.toFixed(1)}%) dengan Justified PBV ${justPbvStr}x dan Graham-Joeliardi Floor Rp ${gjFloorIdr.toLocaleString('id-ID')}.`;
   }
 
   // HOTFIX 4: Unified ATR & Volatility-Calibrated Stop Loss Formula across UI, Narrative, PNG, and PDF
@@ -5212,8 +5197,8 @@ export function buildDeepAnalyticalConvictionReport(params: {
     peerTicker === 'N/A'
       ? 'N/A - Tidak ada peer fundamental yang berkorelasi.'
       : Math.abs(statArbZ) > 2.0
-      ? `Catatan Tactical Pair Overlay (0% Bobot Intrinsik): pasangan ${peerTicker} relatif lebih terdiskon secara statistik bagi trader pair, namun keputusan alokasi inti tetap mengacu pada sinyal fundamental utama (${primaryActionLabel}).`
-      : `Sinyal StatArb Netral — ikuti disiplin eksekusi fundamental utama (${primaryActionLabel}).`;
+      ? `Pasangan ${peerTicker} terdiskon secara statistik (0% bobot intrinsik); keputusan alokasi tetap mengacu pada sinyal fundamental (${primaryActionLabel}).`
+      : `Sinyal StatArb netral (0% bobot intrinsik) — ikuti sinyal fundamental utama (${primaryActionLabel}).`;
 
   return {
     verdictBadge,
@@ -5222,11 +5207,11 @@ export function buildDeepAnalyticalConvictionReport(params: {
     convictionScore: finalConvictionScore,
     chainOfThoughtSteps: [
       isFinancialsSector
-        ? `01. Audit Profitabilitas Bank (ROE-Ke Spread & True ROA — Bypass GP/A & OCF/NI): ROE TTM ${roeTtmPct.toFixed(1)}% vs Dynamic Ke ${dynKe.toFixed(2)}% (Excess Spread ${excessReturnPct >= 0 ? '+' : ''}${excessReturnPct.toFixed(1)}%), True ROA (NI/Assets) ${trueRoaPct.toFixed(2)}%, dan Asset-to-Equity ${assetLeverageRatio.toFixed(2)}x -> ${excessReturnPct >= 2 ? 'Franchise Perbankan Berkualitas Tinggi.' : 'Spread ROE terhadap Cost of Equity Perlu Dipantau.'}`
-        : `01. Audit Profitabilitas Kas (GP/A & Anti-Junk OCF/NI): GP/A (Novy-Marx) ${gpToAssets.toFixed(1)}% (ROA murni ${trueRoaPct.toFixed(2)}% x Lev ${assetLeverageRatio.toFixed(2)}x, ROE TTM ${roeTtmPct.toFixed(1)}%) dengan OCF/NI ${ocfNi.toFixed(2)}x (${ocfNiNarrativeClause}${accrualPen > 0 ? ` · Penalti Akrual -${accrualPen} pts` : ''}) -> ${isHighQualityOrganicRoe && ocfNi >= 0.90 ? 'Mesin Kas Riil Berdaya Saing Kuat (Anti-Junk).' : isLeveragedRoe ? 'Laba Ditopang Leverage / Pantau Kas Operasi.' : 'Profitabilitas Operasional Terjaga.'}`,
-      `02. Router ${valModuleLabel} & Ensemble 3-Kaki (ValuationLedger): Matriks Sektor ${secShort} (${leg1WeightPct}% · Rp ${secFairValIdr.toLocaleString('id-ID')}) [Justified PBV ${justPbvStr}x], Multi-Stage RIM ${rimFadeYrs}Y omega=${(joeliardiEval.rimPersistenceOmega ?? 0.72).toFixed(2)} (${leg2WeightPct}% · Rp ${rimFairValIdr.toLocaleString('id-ID')}), dan ${leg3Label} (${leg3WeightPct}% · Rp ${leg3ValIdr.toLocaleString('id-ID')}) + Floor Graham-Joeliardi Rp ${gjFloorIdr.toLocaleString('id-ID')} -> Harga Wajar Utama Quantedge Rp ${joeliardiEval.intrinsicValueIdr.toLocaleString('id-ID')} (Upside/Downside ${upsideDownsidePct >= 0 ? '+' : ''}${upsideDownsidePct.toFixed(1)}% · MoS ${joeliardiEval.marginOfSafetyPct >= 0 ? '+' : ''}${joeliardiEval.marginOfSafetyPct.toFixed(1)}% vs Syarat Dinamis Min. ${dynamicRequiredMosPct.toFixed(1)}%).`,
-      `03. Tactical Overlay StatArb (${stock.ticker}<->${peerTicker}, Beta-Ratio ${(joeliardiEval.statArbBetaRatio ?? 1).toFixed(2)}x · 0% Bobot Intrinsik): ${peerTicker === 'N/A' ? 'N/A - Tidak ada peer fundamental yang berkorelasi' : `Korelasi historis rho=${statArbRho.toFixed(2)} mencatat Z-Score ${statArbZ >= 0 ? '+' : ''}${statArbZ.toFixed(2)} SD (Target Konvergensi Pair Rp ${statArbTargetIdr.toLocaleString('id-ID')}) -> ${statArbFollowUpShort}`}`,
-      `04. Sizing Barbell Vol-Targeted, Stop Loss ATR/Vol & Kas Riil: ${allocationSummaryText}, Stop Loss Kuantitatif ATR/Vol di Rp ${riskStopPrice.toLocaleString('id-ID')} (-${riskStopPct.toFixed(2)}%), didukung ${shareholderYieldLabel} ${totalShareholderYieldPct.toFixed(2)}% (Net Payout ${netPayoutYieldPct.toFixed(2)}%) & batas eksekusi min(Kas Riil, 5% ADTV) ${formattedRealCashCapped} -> ${stock.isHscFlagged ? 'Hindari Eksposur Spekulatif (Active Allocation 0%).' : isLiquidityCapped ? 'Wajib Pecah Order Sesuai Batas 5% ADTV.' : `${primaryActionLabel} (${isStandbyAllocation ? `Active 0% Standby · Proyeksi Plafon Maks. ${maxBarbellCapStr}%` : `Active Maks. ${maxBarbellCapStr}%`}).`}`
+        ? `Profitabilitas Perbankan: Effective ROE ${effectiveModelRoePct.toFixed(1)}% (ROE TTM ${roeTtmPct.toFixed(1)}%) vs Cost of Equity Ke ${dynKe.toFixed(2)}% (Spread ${excessReturnPct >= 0 ? '+' : ''}${excessReturnPct.toFixed(1)}%) dengan True ROA ${trueRoaPct.toFixed(2)}% dan Asset/Equity ${assetLeverageRatio.toFixed(2)}x.`
+        : `Kualitas Laba & Kas Operasi: GP/A ${gpToAssets.toFixed(1)}% dan OCF/NI ${ocfNi.toFixed(2)}x dengan Effective ROE ${effectiveModelRoePct.toFixed(1)}% (ROE TTM ${roeTtmPct.toFixed(1)}%) vs Cost of Equity Ke ${dynKe.toFixed(2)}% (Spread ${excessReturnPct >= 0 ? '+' : ''}${excessReturnPct.toFixed(1)}%).`,
+      `Komposisi Valuasi Ensemble (${valModuleLabel}): Matriks Sektor ${secShort} (${leg1WeightPct}% · Rp ${secFairValIdr.toLocaleString('id-ID')} · Justified PBV ${justPbvStr}x), Multi-Stage RIM ${rimFadeYrs}Y (${leg2WeightPct}% · Rp ${rimFairValIdr.toLocaleString('id-ID')}), dan ${leg3Label} (${leg3WeightPct}% · Rp ${leg3ValIdr.toLocaleString('id-ID')})${isStructuralBreakDetected ? ' [Structural Break: Bobot Hist Band 5Y = 0%]' : ''} menghasilkan Harga Wajar Rp ${joeliardiEval.intrinsicValueIdr.toLocaleString('id-ID')}.`,
+      `Manajemen Risiko & Alokasi Barbell: ${allocationSummaryText}; Stop Loss ATR/Vol di Rp ${riskStopPrice.toLocaleString('id-ID')} (-${riskStopPct.toFixed(2)}%) dengan ${shareholderYieldLabel} ${totalShareholderYieldPct.toFixed(2)}% dan kapasitas likuiditas harian 5% ADTV ${formattedMaxSafe5PctAdtv}.`,
+      `Overlay Taktis & Jangkar Konservatif: Graham-Joeliardi Moat Floor berada di Rp ${gjFloorIdr.toLocaleString('id-ID')} (Zona Akumulasi ${formattedAccumulationZone}); ${statArbFollowUpShort}`
     ],
     sections: [
       {

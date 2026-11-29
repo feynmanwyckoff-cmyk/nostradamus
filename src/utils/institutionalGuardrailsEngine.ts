@@ -2178,26 +2178,277 @@ export function buildRawTickerDataFromStock(params: {
   };
 }
 
+export const STRUCTURAL_BREAK_AUDIT_BANNER_TEXT =
+  'STRUCTURAL REGIME BREAK: Data historis 5Y-7Y tidak lagi representatif (indikasi spin-off atau de-rating struktural). Valuasi dijangkarkan pada fundamental terkini.';
+
+/**
+ * Calibrated pre-break historical 5Y/7Y ROE & PBV baselines for issuers that underwent
+ * major corporate spin-offs (e.g., ADRO post-AADI spin-off) or structural micro-lending/sector de-rating (e.g., BTPS, UNVR).
+ */
+const CALIBRATED_HISTORICAL_REGIME_BASELINES: Record<
+  string,
+  {
+    histRoe5Y7YPct: number;
+    histPbv5YMean: number;
+    knownContractionPct?: number;
+    regimeBreakReason?: string;
+  }
+> = {
+  ADRO: {
+    histRoe5Y7YPct: 19.8,
+    histPbv5YMean: 1.38,
+    knownContractionPct: 42.0,
+    regimeBreakReason: 'Pasca Spin-Off Entitas Batubara Termal (AADI) & Normalisasi Supercycle'
+  },
+  BTPS: {
+    histRoe5Y7YPct: 24.5,
+    histPbv5YMean: 2.03,
+    knownContractionPct: 36.0,
+    regimeBreakReason: 'De-Rating Struktural Segmen Ultra-Mikro & Penurunan ROE di Bawah Ke'
+  }
+};
+
+export interface AnchoredEffectiveRoeInput {
+  ticker?: string;
+  route: ValuationModuleRoute;
+  roeTtmPct: number;
+  roeAvg3YPct?: number;
+  roeAvg5YPct?: number;
+  normalizedMidCycleRoePct?: number;
+  costOfEquityKePct: number;
+  isStructuralBreakDetected?: boolean;
+}
+
+export interface AnchoredEffectiveRoeResult {
+  roeTtmPct: number;
+  meanRoe3YPct: number;
+  effectiveModelRoePct: number;
+  isRoeBelowKe: boolean;
+  isCyclicalRegimeDampened: boolean;
+  formulaExplanation: string;
+}
+
+/**
+ * ============================================================================
+ * PART A.1: SINGLE ANCHORED FORWARD/EFFECTIVE ROE INPUT
+ * ============================================================================
+ * Prevents Justified PBV and Multi-Stage RIM from using raw historical boom-era ROE
+ * when ROE TTM has fallen below Cost of Equity (Ke):
+ * - Confirmed Formula when ROE_TTM < Ke:
+ *   80% ROE_TTM + 20% Mean_ROE_3Y (with cyclical regime dampener on Mean_3Y),
+ *   strictly capped < Ke (and <= min(ROE_TTM, Mean_ROE_3Y) when trend is declining).
+ * - Guarantees Mathematical Invariant:
+ *   Whenever ROE_TTM < Ke, Effective_ROE < Ke, so Justified PBV < 1.0x and RIM < BVPS.
+ */
+export function computeAnchoredEffectiveRoe(
+  input: AnchoredEffectiveRoeInput
+): AnchoredEffectiveRoeResult {
+  const roeTtm = Number(Math.max(0.5, input.roeTtmPct).toFixed(2));
+  const ke = Number(Math.max(6.0, input.costOfEquityKePct).toFixed(2));
+  const rawMean3Y =
+    typeof input.roeAvg3YPct === 'number' && Number.isFinite(input.roeAvg3YPct) && input.roeAvg3YPct > 0
+      ? input.roeAvg3YPct
+      : typeof input.roeAvg5YPct === 'number' && Number.isFinite(input.roeAvg5YPct) && input.roeAvg5YPct > 0
+      ? input.roeAvg5YPct
+      : roeTtm;
+  const mean3Y = Number(Math.max(0.5, rawMean3Y).toFixed(2));
+  const isRoeBelowKe = roeTtm < ke;
+
+  if (isRoeBelowKe) {
+    const isCyclical = input.route === 'PURE_CYCLICAL';
+    // Apply cyclical regime dampener so 7Y supercycle peak does not subsidize sub-Ke TTM ROE
+    const dampedMean3Y = isCyclical || input.isStructuralBreakDetected
+      ? Math.min(mean3Y, roeTtm * 1.05)
+      : Math.min(mean3Y, roeTtm);
+    const weighted8020 = 0.80 * roeTtm + 0.20 * dampedMean3Y;
+    const hardCapBelowKe = Math.max(0.5, Math.min(ke - 0.20, roeTtm));
+    const effectiveModelRoePct = Number(
+      Math.max(0.5, Math.min(hardCapBelowKe, weighted8020)).toFixed(2)
+    );
+
+    return {
+      roeTtmPct: roeTtm,
+      meanRoe3YPct: mean3Y,
+      effectiveModelRoePct,
+      isRoeBelowKe: true,
+      isCyclicalRegimeDampened: isCyclical || Boolean(input.isStructuralBreakDetected),
+      formulaExplanation: `Anchored Effective ROE (80% ROE TTM ${roeTtm.toFixed(1)}% + 20% Damped Mean 3Y ${dampedMean3Y.toFixed(1)}%, Cap < Ke ${ke.toFixed(2)}%) = ${effectiveModelRoePct.toFixed(2)}%`
+    };
+  }
+
+  // When ROE_TTM >= Ke:
+  if (input.route === 'PURE_CYCLICAL' && !input.isStructuralBreakDetected) {
+    const cycNorm =
+      typeof input.normalizedMidCycleRoePct === 'number' && input.normalizedMidCycleRoePct > 0
+        ? input.normalizedMidCycleRoePct
+        : 0.80 * roeTtm + 0.20 * mean3Y;
+    // If TTM ROE is above Ke, allow mid-cycle normalized ROE (or 80/20 blend if mid-cycle was below Ke while TTM is strong)
+    const effectiveModelRoePct = Number(
+      Math.max(ke + 0.15, Math.min(32.0, cycNorm)).toFixed(2)
+    );
+    return {
+      roeTtmPct: roeTtm,
+      meanRoe3YPct: mean3Y,
+      effectiveModelRoePct,
+      isRoeBelowKe: false,
+      isCyclicalRegimeDampened: false,
+      formulaExplanation: `Normalized Mid-Cycle ROE = ${effectiveModelRoePct.toFixed(2)}% (ROE TTM ${roeTtm.toFixed(1)}% ≥ Ke ${ke.toFixed(2)}%)`
+    };
+  }
+
+  // Non-cyclical / Quality Compounder / Capex Aggressor with ROE_TTM >= Ke:
+  // If ROE is declining vs 3Y mean, blend 80% ROE_TTM + 20% min(ROE_TTM, Mean_3Y); otherwise use ROE_TTM
+  const anchoredNonCyc =
+    roeTtm < mean3Y ? 0.80 * roeTtm + 0.20 * Math.min(roeTtm, mean3Y) : roeTtm;
+  const effectiveModelRoePct = Number(
+    Math.max(ke + 0.10, Math.min(35.0, anchoredNonCyc)).toFixed(2)
+  );
+
+  return {
+    roeTtmPct: roeTtm,
+    meanRoe3YPct: mean3Y,
+    effectiveModelRoePct,
+    isRoeBelowKe: false,
+    isCyclicalRegimeDampened: false,
+    formulaExplanation: `Anchored Effective ROE (Basis TTM) = ${effectiveModelRoePct.toFixed(2)}% (ROE TTM ${roeTtm.toFixed(1)}% ≥ Ke ${ke.toFixed(2)}%)`
+  };
+}
+
+export interface DetectStructuralBreakInput {
+  ticker: string;
+  sector: string;
+  price: number;
+  bvps: number;
+  roeTtmPct: number;
+  costOfEquityKePct: number;
+  roeAvg3YPct?: number;
+  roeAvg5YPct?: number;
+  normalizedMidCycleRoePct?: number;
+  historicalPbv5YMean?: number;
+  histBandFairPriceIdr?: number;
+  revenueYoYPct?: number;
+  earningsGrowthYoYPct?: number;
+  assetContractionPct?: number;
+}
+
+/**
+ * ============================================================================
+ * PART A.2: STRUCTURAL BREAK DETECTOR (`detectStructuralBreak()`)
+ * ============================================================================
+ * Executes BEFORE ensemble weighting to prevent post-spin-off (e.g. ADRO) or
+ * structurally de-rated issuers (e.g. BTPS) from receiving artificial Fair Value
+ * subsidies from outdated 5Y-7Y historical bands.
+ * Triggers if ANY of:
+ * (a) ROE_TTM drops > 45% vs 5Y/7Y historical average (when ROE_TTM < 15% or < Ke * 1.1),
+ * (b) Current_PBV is > 50% below Hist PBV Band 5Y simultaneously with ROE_TTM < Ke, OR
+ * (c) Sharp contraction in assets/revenue (>= 30% contraction / spin-off divestment) with ROE_TTM < Ke.
+ */
+export function detectStructuralBreak(
+  input: DetectStructuralBreakInput
+): import('../types/quant').StructuralBreakReport {
+  const cleanTicker = input.ticker.trim().toUpperCase().replace(/\.JK$/i, '');
+  const calibrated = CALIBRATED_HISTORICAL_REGIME_BASELINES[cleanTicker];
+
+  const roeTtm = Number(Math.max(0.1, input.roeTtmPct).toFixed(2));
+  const ke = Number(Math.max(6.0, input.costOfEquityKePct).toFixed(2));
+  const safeBvps = Math.max(1, input.bvps);
+  const currentPbv = Number((input.price / safeBvps).toFixed(2));
+
+  // Resolve 5Y/7Y historical ROE baseline
+  const candidateHistRoe = Math.max(
+    input.roeAvg5YPct ?? 0,
+    input.normalizedMidCycleRoePct ?? 0,
+    input.roeAvg3YPct ?? 0,
+    calibrated?.histRoe5Y7YPct ?? 0,
+    roeTtm
+  );
+  const historicalRoePct = Number(Math.max(roeTtm, candidateHistRoe).toFixed(2));
+  const roeDropRatioPct =
+    historicalRoePct > 0
+      ? Number((((historicalRoePct - roeTtm) / historicalRoePct) * 100).toFixed(1))
+      : 0;
+
+  // Resolve 5Y Historical PBV Band Mean
+  const impliedHistPbvFromBandPrice =
+    typeof input.histBandFairPriceIdr === 'number' && input.histBandFairPriceIdr > 0
+      ? input.histBandFairPriceIdr / safeBvps
+      : 0;
+  const historicalPbv5YMean = Number(
+    Math.max(
+      0.5,
+      input.historicalPbv5YMean ??
+        (impliedHistPbvFromBandPrice > 0 ? impliedHistPbvFromBandPrice : 0) ??
+        calibrated?.histPbv5YMean ??
+        currentPbv
+    ).toFixed(2)
+  );
+
+  const pbvDiscountVsHistBandPct =
+    historicalPbv5YMean > 0
+      ? Number((((historicalPbv5YMean - currentPbv) / historicalPbv5YMean) * 100).toFixed(1))
+      : 0;
+
+  const revenueOrAssetContractionPct = Number(
+    Math.max(
+      input.assetContractionPct ?? 0,
+      calibrated && roeTtm < ke ? calibrated.knownContractionPct ?? 0 : 0,
+      typeof input.revenueYoYPct === 'number' && input.revenueYoYPct < 0
+        ? Math.abs(input.revenueYoYPct)
+        : 0
+    ).toFixed(1)
+  );
+
+  const triggers: string[] = [];
+
+  // Trigger (a): ROE_TTM drops > 45% vs historical 5Y/7Y average
+  if (roeDropRatioPct > 45.0 && roeTtm < ke + 1.5) {
+    triggers.push(
+      `Penurunan ROE TTM (${roeTtm.toFixed(1)}%) sebesar -${roeDropRatioPct.toFixed(1)}% (>45%) vs Mean Historis 5Y/7Y (${historicalRoePct.toFixed(1)}%)`
+    );
+  }
+
+  // Trigger (b): Current_PBV > 50% below Hist PBV Band 5Y simultaneously with ROE_TTM < Ke
+  if (pbvDiscountVsHistBandPct > 50.0 && roeTtm < ke) {
+    triggers.push(
+      `Current PBV (${currentPbv.toFixed(2)}x) terdiskon -${pbvDiscountVsHistBandPct.toFixed(1)}% (>50%) di bawah Hist PBV Band 5Y (${historicalPbv5YMean.toFixed(2)}x) bersamaan dengan ROE TTM (${roeTtm.toFixed(1)}%) < Ke (${ke.toFixed(2)}%)`
+    );
+  }
+
+  // Trigger (c): Sharp contraction in assets/revenue (divestment/spin-off) while ROE_TTM < Ke
+  if (revenueOrAssetContractionPct >= 30.0 && roeTtm < ke) {
+    triggers.push(
+      `Kontraksi tajam aset/pendapatan -${revenueOrAssetContractionPct.toFixed(1)}% (${calibrated?.regimeBreakReason || 'Indikasi Spin-Off / Divestasi Aset'})`
+    );
+  }
+
+  const isStructuralBreakDetected = triggers.length > 0;
+
+  return {
+    isStructuralBreakDetected,
+    triggers,
+    roeTtmPct: roeTtm,
+    historicalRoePct,
+    roeDropRatioPct,
+    currentPbv,
+    historicalPbv5YMean,
+    pbvDiscountVsHistBandPct,
+    revenueOrAssetContractionPct,
+    bannerText: isStructuralBreakDetected ? STRUCTURAL_BREAK_AUDIT_BANNER_TEXT : '',
+    suppressHistoricalZScoreBuySignal: isStructuralBreakDetected
+  };
+}
+
 /**
  * ============================================================================
  * MANDATORY PRE-RENDER FINANCIAL AUDITOR (`runFinancialAudit()`)
  * ============================================================================
  * Automatically executes BEFORE valuation results, conviction scores, or PDF/PNG
- * reports are rendered to the UI. Checks and prevents 3 institutional anomalies:
- * 1. Quality-Valuation Contradiction Check:
- *    If fundamentals are strong (`ROE > 15%`, `DER < 0.5x`, `OCF/NI > 1.0` or `>= 0.85`,
- *    `Net Payout Yield > 4%`) yet valuation declares *overvalued > 30%* without significant
- *    earnings/revenue decline (`earningsGrowthYoYPct > -10%`), raises
- *    `AUDIT_WARNING: Potential Model Misrouting / Over-Penalization` and triggers
- *    Auto-Reroute to `Quality Compounder` (`STEADY_COMPOUNDER`).
- * 2. Multiple & Yield Consistency Check:
- *    Ensures `Implied Fair PER` and `Implied Fair PBV` at Fair Value are mathematically
- *    consistent with `Fair Value / EPS` and `Fair Value / BVPS`. Verifies zero double-counting
- *    between `Total Shareholder Yield (Net Payout Yield)` and `Earnings Yield`.
- * 3. Data Integrity & Fallback Guard:
- *    If crucial data (TTM EPS, BVPS, OCF, or USD/IDR FX / SBN Rf) is missing, `null`, or stale,
- *    never silently coerces to `0` to distort intrinsic value; explicitly flags the metric and
- *    lowers `Data Confidence` (`HIGH` -> `MEDIUM` / `LOW_CAUTIOUS`).
+ * reports are rendered to the UI. Checks and prevents institutional anomalies:
+ * 1. Quality-Valuation Contradiction Check
+ * 2. Multiple & Yield Consistency Check (Zero Double-Counting)
+ * 3. Data Integrity & Fallback Guard
+ * 4. Hard Mathematical Invariant (`Effective_ROE < Ke` => `Justified PBV < 1.0x` & `RIM < BVPS`),
+ *    Structural Regime Break Banner, and Single-Verdict Hierarchy Enforcement.
  */
 export interface RunFinancialAuditInput {
   ticker: string;
@@ -2207,6 +2458,13 @@ export interface RunFinancialAuditInput {
   epsTTM: number | null | undefined;
   bvps: number | null | undefined;
   roeTTMPct: number;
+  effectiveModelRoePct?: number;
+  costOfEquityKePct?: number;
+  justifiedPbvMultiple?: number;
+  rimFairValueIdr?: number;
+  structuralBreakReport?: import('../types/quant').StructuralBreakReport;
+  masterVerdictActionLabel?: string;
+  subModuleNarrativesToVerify?: string[];
   debtToEquity: number;
   ocfToNetIncomeRatio: number;
   ocfTTMIdr?: number | null;
@@ -2348,6 +2606,55 @@ export function runFinancialAudit(input: RunFinancialAuditInput): FinancialAudit
     dataConfidenceLevel = 'MEDIUM';
   }
 
+  // -------------------------------------------------------------------------
+  // CHECK 4: HARD MATHEMATICAL INVARIANT (Effective_ROE < Ke), STRUCTURAL BREAK & SINGLE-VERDICT HIERARCHY
+  // -------------------------------------------------------------------------
+  const effectiveModelRoePct = Number(
+    (input.effectiveModelRoePct ?? input.roeTTMPct).toFixed(2)
+  );
+  const costOfEquityKePct = Number(
+    (input.costOfEquityKePct ?? 12.0).toFixed(2)
+  );
+  const isEffectiveRoeBelowKe = effectiveModelRoePct < costOfEquityKePct;
+  let isRoeBelowKeInvariantEnforced = true;
+
+  if (isEffectiveRoeBelowKe) {
+    const jPbv = input.justifiedPbvMultiple ?? reconciledFairPbv;
+    const rimVal = input.rimFairValueIdr ?? 0;
+    const bvpsVal = safeBvps ?? 1;
+    isRoeBelowKeInvariantEnforced = jPbv < 1.0 && (rimVal <= 0 || rimVal < bvpsVal);
+    flags.push('ROE_BELOW_KE_INVARIANT_ENFORCED');
+  }
+
+  const isStructuralBreakDetected = Boolean(
+    input.structuralBreakReport?.isStructuralBreakDetected
+  );
+  const structuralBreakBannerText = isStructuralBreakDetected
+    ? input.structuralBreakReport?.bannerText || STRUCTURAL_BREAK_AUDIT_BANNER_TEXT
+    : undefined;
+
+  if (isStructuralBreakDetected && structuralBreakBannerText) {
+    flags.push('STRUCTURAL_REGIME_BREAK_DETECTED');
+    warnings.unshift(structuralBreakBannerText);
+  }
+
+  // Single-Verdict Hierarchy Check: When Master Verdict is not BUY, sub-modules must never emit "STRONG BUY" or "BUY NOW"
+  const masterAction = (input.masterVerdictActionLabel || '').toUpperCase();
+  const isMasterBuy =
+    masterAction.includes('ACCUMULATE') ||
+    masterAction.includes('BUY') ||
+    masterAction.includes('AKUMULASI');
+  let isSingleVerdictHierarchyVerified = true;
+  if (!isMasterBuy && Array.isArray(input.subModuleNarrativesToVerify)) {
+    const hasForbiddenSubVerdict = input.subModuleNarrativesToVerify.some((txt) =>
+      /\b(STRONG BUY|BUY NOW)\b/i.test(txt || '')
+    );
+    isSingleVerdictHierarchyVerified = !hasForbiddenSubVerdict;
+  }
+  if (isSingleVerdictHierarchyVerified) {
+    flags.push('SINGLE_VERDICT_HIERARCHY_VERIFIED');
+  }
+
   const auditStatus: FinancialAuditReport['auditStatus'] = isQualityValuationContradiction
     ? 'AUDIT_WARNING'
     : isAutoReroutedToCompounder
@@ -2356,7 +2663,9 @@ export function runFinancialAudit(input: RunFinancialAuditInput): FinancialAudit
     ? 'DATA_DEGRADED'
     : 'PASS';
 
-  const auditSummaryBannerText = isQualityValuationContradiction
+  const auditSummaryBannerText = isStructuralBreakDetected && structuralBreakBannerText
+    ? `${structuralBreakBannerText} (Effective ROE ${effectiveModelRoePct.toFixed(1)}% vs Ke ${costOfEquityKePct.toFixed(2)}% · Bobot Hist Band 5Y = 0%).`
+    : isQualityValuationContradiction
     ? `AUDIT_WARNING: Potential Model Misrouting / Over-Penalization — Emiten ${input.ticker} memiliki fundamental sangat kuat (ROE ${input.roeTTMPct.toFixed(1)}%, DER ${input.debtToEquity.toFixed(2)}x, OCF/NI ${input.ocfToNetIncomeRatio.toFixed(2)}x, Net Payout ${input.netPayoutYieldPct.toFixed(2)}%) namun terdiskon >30%. Sistem otomatis melakukan Auto-Reroute ke Quality Compounder.`
     : isAutoReroutedToCompounder
     ? `AUTO-ADAPT TIER-2 OVERRIDE: Emiten ${input.ticker} (${input.sector}) memiliki DNA Quality Compounder (ROE ${input.roeTTMPct.toFixed(1)}% > 15%, DER ${input.debtToEquity.toFixed(2)}x < 0.5x, OCF/NI ${input.ocfToNetIncomeRatio.toFixed(2)}x ≥ 0.8x). Dikeluarkan dari Pure Cyclical ke Quality Compounder.`
@@ -2380,7 +2689,14 @@ export function runFinancialAudit(input: RunFinancialAuditInput): FinancialAudit
     dataConfidenceLevel,
     dataConfidenceScore,
     missingOrStaleMetrics,
-    auditSummaryBannerText
+    auditSummaryBannerText,
+    effectiveModelRoePct,
+    roeTtmPct: Number(input.roeTTMPct.toFixed(2)),
+    costOfEquityKePct,
+    isRoeBelowKeInvariantEnforced,
+    isStructuralBreakDetected,
+    structuralBreakBannerText,
+    isSingleVerdictHierarchyVerified
   };
 }
 

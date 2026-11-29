@@ -15,8 +15,11 @@ import {
   calculateInvariantGrahamJoeliardiFloor,
   calculateTwoStageCapexAggressorRI,
   calculateVolatilityTargetedSizingAndStop,
+  computeAnchoredEffectiveRoe,
   computeIdxTtmAndSnapshotFromQuarters,
   decumulateIDXQuarters,
+  detectStructuralBreak,
+  STRUCTURAL_BREAK_AUDIT_BANNER_TEXT,
   validateFundamentalSanity
 } from './institutionalGuardrailsEngine';
 import { classifyEmitenSectorProfile } from './sectorClassifier';
@@ -29,8 +32,11 @@ export {
   calculateInvariantGrahamJoeliardiFloor,
   calculateTwoStageCapexAggressorRI,
   calculateVolatilityTargetedSizingAndStop,
+  computeAnchoredEffectiveRoe,
   computeIdxTtmAndSnapshotFromQuarters,
   decumulateIDXQuarters,
+  detectStructuralBreak,
+  STRUCTURAL_BREAK_AUDIT_BANNER_TEXT,
   validateFundamentalSanity
 };
 
@@ -448,6 +454,7 @@ export interface RoutedValuationModuleOutput extends ValuationReport {
   normalizedEps7YIdr: number;
   historicalNormalizedYears?: number;
   normalizedRoePct: number;
+  effectiveModelRoePct: number;
   pbv10YMean?: number;
   pbv10YStdDev?: number;
   pbvZScore?: number;
@@ -646,6 +653,8 @@ export const ValuationEngine = {
     rimPersistenceOmega: number;
     sbn10YYieldPct?: number;
     forceRouteOverride?: ValuationModuleRoute;
+    effectiveModelRoePct?: number;
+    isStructuralBreakDetected?: boolean;
     tickRounder: (rawPrice: number) => number;
   }): RoutedValuationModuleOutput {
     const {
@@ -667,6 +676,8 @@ export const ValuationEngine = {
       rimPersistenceOmega,
       sbn10YYieldPct = 6.75,
       forceRouteOverride,
+      effectiveModelRoePct: explicitEffectiveRoePct,
+      isStructuralBreakDetected = false,
       tickRounder
     } = params;
 
@@ -687,6 +698,20 @@ export const ValuationEngine = {
       debtToEquityRatio: stock.debtToEquity,
       forceRouteOverride
     });
+
+    const cycStatsForAnchor = CALIBRATED_CYCLICAL_10Y_PBV_STATS[clean];
+    const anchoredRoeResult = computeAnchoredEffectiveRoe({
+      ticker: clean,
+      route,
+      roeTtmPct: ttmRoePct,
+      roeAvg3YPct: stock.roeAvg3YPct,
+      roeAvg5YPct: stock.roeAvg5YPct,
+      normalizedMidCycleRoePct: cycStatsForAnchor?.normalizedMidCycleRoePct,
+      costOfEquityKePct: dynamicCostOfEquityPct,
+      isStructuralBreakDetected
+    });
+    const anchoredEffectiveRoePct =
+      explicitEffectiveRoePct ?? anchoredRoeResult.effectiveModelRoePct;
 
     // Contextual Anti-Junk (OCF/NI) Penalty Policy based on effective_module (`applied_module`)
     const contextualOcfPolicy = resolveContextualOcfNiPolicy({
@@ -742,14 +767,15 @@ export const ValuationEngine = {
     // =========================================================================
     if (route === 'STEADY_COMPOUNDER') {
       const effectiveRoe = Math.max(
-        6.0,
-        Math.min(32.0, ttmRoePct)
+        1.5,
+        Math.min(32.0, anchoredEffectiveRoePct)
       );
       const g = Math.min(6.0, Math.min(baseGrowthRatePct, dynamicCostOfEquityPct - 4.0));
       const rawJustifiedPbv =
         (effectiveRoe - g) / Math.max(2.0, dynamicCostOfEquityPct - g);
 
-      const upperClamp = effectiveRoe < dynamicCostOfEquityPct ? 0.99 : 6.50;
+      // Hard Mathematical Invariant: If Effective_ROE < Ke, Justified PBV MUST be < 1.00x (<= 0.98x)
+      const upperClamp = effectiveRoe < dynamicCostOfEquityPct ? 0.98 : 6.50;
       const justifiedPbv = Number(
         Math.max(
           0.35,
@@ -790,8 +816,14 @@ export const ValuationEngine = {
           ).toFixed(2)
         );
         const qualityPePriceIdr = cashEpsIdr * fairQualityPe;
+        const rawBlendedCompounderPrice = 0.55 * qualityPePriceIdr + 0.45 * pbvTargetPriceIdr;
         const blendedCompounderPrice = tickRounder(
-          Math.max(50, 0.55 * qualityPePriceIdr + 0.45 * pbvTargetPriceIdr)
+          Math.max(
+            50,
+            effectiveRoe < dynamicCostOfEquityPct
+              ? Math.min(currentBvpsIdr * 0.98, rawBlendedCompounderPrice)
+              : rawBlendedCompounderPrice
+          )
         );
         const valuationReport = buildDefaultReport(blendedCompounderPrice, ttmEpsIdr, g, effectiveRoe);
 
@@ -814,13 +846,14 @@ export const ValuationEngine = {
           sectorPrimaryPerShareIdr: cashEpsIdr,
           sectorPrimaryPerShareLabel: 'TTM Cash EPS',
           sectorSpecificFairValueIdr: blendedCompounderPrice,
-          sectorAcademicRationale: `[Modul 1: ${isQualityCompounderOverride ? 'Tier-2 Quality Compounder Override' : 'Steady Compounder — FMCG'} (Basis TTM Default)] Menggunakan jangkar ROE TTM berkelanjutan ${effectiveRoe.toFixed(1)}% (g ${g.toFixed(1)}%, Ke ${dynamicCostOfEquityPct.toFixed(2)}%) tanpa kompresi siklikal dengan Justified PBV ${justifiedPbv}x (Rp ${Math.round(pbvTargetPriceIdr).toLocaleString('id-ID')}) dan Quality P/E ${fairQualityPe}x atas TTM Cash EPS Rp ${cashEpsIdr.toLocaleString('id-ID')}/shm (GP/A ${grossProfitabilityToAssets.toFixed(1)}%, DER ${stock.debtToEquity.toFixed(2)}x, OCF/NI ${ocfToNetIncomeRatio.toFixed(2)}x, ω=${rimPersistenceOmega.toFixed(2)}).`,
+          sectorAcademicRationale: `[Modul 1: ${isQualityCompounderOverride ? 'Tier-2 Quality Compounder Override' : 'Steady Compounder — FMCG'} (Basis TTM Default)] Menggunakan jangkar Effective ROE ${effectiveRoe.toFixed(1)}% (ROE TTM ${ttmRoePct.toFixed(1)}%, g ${g.toFixed(1)}%, Ke ${dynamicCostOfEquityPct.toFixed(2)}%) tanpa kompresi siklikal dengan Justified PBV ${justifiedPbv}x (Rp ${Math.round(pbvTargetPriceIdr).toLocaleString('id-ID')}) dan Quality P/E ${fairQualityPe}x atas TTM Cash EPS Rp ${cashEpsIdr.toLocaleString('id-ID')}/shm (GP/A ${grossProfitabilityToAssets.toFixed(1)}%, DER ${stock.debtToEquity.toFixed(2)}x, OCF/NI ${ocfToNetIncomeRatio.toFixed(2)}x, ω=${rimPersistenceOmega.toFixed(2)}).`,
           cwipToAssetsRatio,
           capexToDaRatio,
           capexToRevenueRatio,
           isCapexOverrideTriggered,
           normalizedEps7YIdr: ttmEpsIdr,
           normalizedRoePct: effectiveRoe,
+          effectiveModelRoePct: effectiveRoe,
           isCyclicalStrongBuyZScore: false,
           isCyclicalDerPenalized: false,
           basisEpsForBenchmarkIdr: ttmEpsIdr,
@@ -828,7 +861,11 @@ export const ValuationEngine = {
         };
       }
 
-      const targetPriceIdr = tickRounder(Math.max(50, pbvTargetPriceIdr));
+      const rawTargetPriceIdr = tickRounder(Math.max(50, pbvTargetPriceIdr));
+      const targetPriceIdr =
+        effectiveRoe < dynamicCostOfEquityPct && rawTargetPriceIdr >= currentBvpsIdr
+          ? tickRounder(Math.max(50, currentBvpsIdr * 0.96))
+          : rawTargetPriceIdr;
       const roeSpreadPct = Number((effectiveRoe - dynamicCostOfEquityPct).toFixed(2));
       const valuationReport = buildDefaultReport(targetPriceIdr, ttmEpsIdr, g, effectiveRoe);
 
@@ -845,13 +882,14 @@ export const ValuationEngine = {
         sectorPrimaryPerShareIdr: currentBvpsIdr,
         sectorPrimaryPerShareLabel: 'BVPS Saat Ini',
         sectorSpecificFairValueIdr: targetPriceIdr,
-        sectorAcademicRationale: `[Modul 1: Steady Compounder — Financials (Basis TTM Default)] Jangkar Justified PBV = (ROE_TTM ${effectiveRoe.toFixed(1)}% − g ${g.toFixed(1)}%) ÷ (Ke ${dynamicCostOfEquityPct.toFixed(2)}% − g) menghasilkan PBV Wajar ${justifiedPbv}x (vs Implied ${impliedPbv}x) × BVPS Rp ${currentBvpsIdr.toLocaleString('id-ID')} = Rp ${targetPriceIdr.toLocaleString('id-ID')}. Excess Return ${roeSpreadPct >= 0 ? '+' : ''}${roeSpreadPct}% dengan persistensi moat ω=${rimPersistenceOmega.toFixed(2)} (${rimFadeYears}Y RIM Rp ${rimFairValueIdr.toLocaleString('id-ID')}).`,
+        sectorAcademicRationale: `[Modul 1: Steady Compounder — Financials (Basis Anchored Effective ROE)] Jangkar Justified PBV = (Effective ROE ${effectiveRoe.toFixed(1)}% [ROE TTM ${ttmRoePct.toFixed(1)}%] − g ${g.toFixed(1)}%) ÷ (Ke ${dynamicCostOfEquityPct.toFixed(2)}% − g) menghasilkan PBV Wajar ${justifiedPbv}x (vs Implied ${impliedPbv}x) × BVPS Rp ${currentBvpsIdr.toLocaleString('id-ID')} = Rp ${targetPriceIdr.toLocaleString('id-ID')}. Excess Return ${roeSpreadPct >= 0 ? '+' : ''}${roeSpreadPct}% dengan persistensi moat ω=${rimPersistenceOmega.toFixed(2)} (${rimFadeYears}Y RIM Rp ${rimFairValueIdr.toLocaleString('id-ID')}).`,
         cwipToAssetsRatio,
         capexToDaRatio,
         capexToRevenueRatio,
         isCapexOverrideTriggered,
         normalizedEps7YIdr: ttmEpsIdr,
         normalizedRoePct: effectiveRoe,
+        effectiveModelRoePct: effectiveRoe,
         isCyclicalStrongBuyZScore: false,
         isCyclicalDerPenalized: false,
         basisEpsForBenchmarkIdr: ttmEpsIdr,
@@ -957,7 +995,8 @@ export const ValuationEngine = {
         capexToRevenueRatio,
         isCapexOverrideTriggered,
         normalizedEps7YIdr: ttmEpsIdr,
-        normalizedRoePct: ttmRoePct,
+        normalizedRoePct: anchoredEffectiveRoePct,
+        effectiveModelRoePct: anchoredEffectiveRoePct,
         isCyclicalStrongBuyZScore: false,
         isCyclicalDerPenalized: false,
         basisEpsForBenchmarkIdr: ttmEpsIdr,
@@ -969,6 +1008,7 @@ export const ValuationEngine = {
     // MODULE 3: THE PURE CYCLICAL MODULE (Upstream Coal, CPO, Metals, Cyclical Property)
     // Trigger: Verified Price-Taker Commodity / Cyclical Asset-Heavy Issuer
     // Logic: Focus on Multi-Year Mid-Cycle Normalized Earnings and Book Value Stability
+    //        + Single Anchored Effective ROE when ROE_TTM < Ke or Structural Break is active
     //        + Issuer-Own Historical PBV Z-Score: (Current_PBV - Mean_Historical_PBV) / StdDev_Historical_PBV
     //        NEVER compare against generic parent sector average, and NEVER invert sign.
     // =========================================================================
@@ -984,41 +1024,56 @@ export const ValuationEngine = {
         ? 7
         : 5;
 
-    // Normalized Multi-Year Mid-Cycle ROE & EPS:
-    // Avoid double-compression when `ttmRoePct` passed in is already normalized or moderate (< 20%)
+    // Single Anchored ROE Input for Cyclicals:
+    // If ROE_TTM < Ke or Structural Break is detected, apply regime dampener (anchoredEffectiveRoePct < Ke)
+    // so valuation does NOT assume automatic return to 7Y supercycle peak (e.g. ADRO ROE TTM 8.9% < Ke 12.47%).
+    const isSubKeOrStructuralBreak =
+      ttmRoePct < dynamicCostOfEquityPct || isStructuralBreakDetected;
+
     const midCycleNormalizedRoePct = Number(
-      (
-        cycStats?.normalizedMidCycleRoePct ??
-        stock.roeAvg5YPct ??
-        stock.roeAvg3YPct ??
-        (ttmRoePct > 22.0
-          ? Math.max(10.0, Math.min(20.0, ttmRoePct * 0.72 + 12.5 * 0.28))
-          : Math.max(6.5, Math.min(20.0, ttmRoePct)))
+      (isSubKeOrStructuralBreak
+        ? anchoredEffectiveRoePct
+        : cycStats?.normalizedMidCycleRoePct ??
+          stock.roeAvg5YPct ??
+          stock.roeAvg3YPct ??
+          (ttmRoePct > 22.0
+            ? Math.max(10.0, Math.min(20.0, ttmRoePct * 0.72 + 12.5 * 0.28))
+            : Math.max(6.5, Math.min(20.0, ttmRoePct)))
       ).toFixed(2)
     );
     const normalizedEps7YIdr = Math.max(
       2,
       Math.round(
-        stock.historicalEps7YAvgIdr ??
-          stock.epsAvg5YIdr ??
-          stock.epsAvg3YIdr ??
-          (currentBvpsIdr * midCycleNormalizedRoePct) / 100
+        isSubKeOrStructuralBreak
+          ? (currentBvpsIdr * midCycleNormalizedRoePct) / 100
+          : stock.historicalEps7YAvgIdr ??
+              stock.epsAvg5YIdr ??
+              stock.epsAvg3YIdr ??
+              (currentBvpsIdr * midCycleNormalizedRoePct) / 100
       )
     );
-    const normalizedRoePct = Number(
-      Math.max(4.0, Math.min(24.0, (normalizedEps7YIdr / Math.max(1, currentBvpsIdr)) * 100)).toFixed(2)
+    const rawNormalizedRoePct = Number(
+      Math.max(1.5, Math.min(24.0, (normalizedEps7YIdr / Math.max(1, currentBvpsIdr)) * 100)).toFixed(2)
     );
+    const normalizedRoePct = isSubKeOrStructuralBreak
+      ? Number(Math.min(anchoredEffectiveRoePct, dynamicCostOfEquityPct - 0.20, rawNormalizedRoePct).toFixed(2))
+      : rawNormalizedRoePct;
 
     // QMJ Hard-Filter for Cyclicals: Heavy penalty if DER > 1.0x, bonus for low-cost high GP/A producers
     const isCyclicalDerPenalized = der > 1.0;
 
-    const cyclicalGrowthPct = Number(Math.min(5.5, baseGrowthRatePct).toFixed(2));
+    const cyclicalGrowthPct = Number(
+      Math.min(
+        isSubKeOrStructuralBreak ? 3.5 : 5.5,
+        Math.min(baseGrowthRatePct, dynamicCostOfEquityPct - 4.0)
+      ).toFixed(2)
+    );
     const rawCyclicalJustifiedPbv =
       (normalizedRoePct - cyclicalGrowthPct) /
       Math.max(2.0, dynamicCostOfEquityPct - cyclicalGrowthPct);
 
-    // Mathematical Invariant: If Normalized ROE < Ke, Justified PBV MUST be < 1.00x
-    const cyclicalUpperClamp = normalizedRoePct < dynamicCostOfEquityPct ? 0.99 : 6.50;
+    // Hard Mathematical Invariant: If Effective/Normalized ROE < Ke, Justified PBV MUST be < 1.00x (<= 0.98x)
+    const cyclicalUpperClamp = normalizedRoePct < dynamicCostOfEquityPct ? 0.98 : 6.50;
     const normalizedFairPbv = Number(
       Math.max(
         0.35,
@@ -1030,7 +1085,6 @@ export const ValuationEngine = {
     );
 
     // Issuer-Own Historical Mean & StdDev PBV (NEVER parent sector generic mean):
-    // Priority: 1) stock.pbv10YMean, 2) calibrated issuer 10Y PBV stats, 3) issuer's own historical ROE-derived fair PBV trajectory
     const issuerOwnHistoricalMeanPbv = Number(
       (
         stock.pbv10YMean ??
@@ -1056,18 +1110,37 @@ export const ValuationEngine = {
     const pbvZScore = Number(
       (rawPbvDiff < 0 ? -Math.abs(rawZ) : rawPbvDiff > 0 ? Math.abs(rawZ) : 0).toFixed(2)
     );
+    // Part A.2 & A.3: Disable automatic Z-Score discount claims when Structural Break or ROE < Ke is active,
+    // and NEVER emit action verdicts ("STRONG BUY") from a sub-module.
     const isCyclicalStrongBuyZScore =
-      !stock.isHscFlagged && !isCyclicalDerPenalized && pbvZScore <= -1.5;
+      !isStructuralBreakDetected &&
+      !isSubKeOrStructuralBreak &&
+      !stock.isHscFlagged &&
+      !isCyclicalDerPenalized &&
+      pbvZScore <= -1.5;
 
-    const cyclicalTargetPriceIdr = tickRounder(
+    const rawCyclicalTargetPriceIdr = tickRounder(
       Math.max(50, currentBvpsIdr * normalizedFairPbv)
     );
+    const cyclicalTargetPriceIdr =
+      normalizedRoePct < dynamicCostOfEquityPct && rawCyclicalTargetPriceIdr >= currentBvpsIdr
+        ? tickRounder(Math.max(50, currentBvpsIdr * 0.96))
+        : rawCyclicalTargetPriceIdr;
+
     const valuationReport = buildDefaultReport(
       cyclicalTargetPriceIdr,
       normalizedEps7YIdr,
       cyclicalGrowthPct,
       normalizedRoePct
     );
+
+    const cycleConditionDescriptor = isStructuralBreakDetected
+      ? ' [Kondisi Siklus: Structural Regime Break — Klaim Diskon Z-Score Historis Dinonaktifkan]'
+      : isCyclicalStrongBuyZScore
+      ? ' [Kondisi Siklus: Deep Value Zone (Z-Score ≤ -1.5σ)]'
+      : isSubKeOrStructuralBreak
+      ? ` [Kondisi Siklus: Regime Dampener Aktif (ROE TTM ${ttmRoePct.toFixed(1)}% < Ke ${dynamicCostOfEquityPct.toFixed(2)}%)]`
+      : '';
 
     return {
       ...valuationReport,
@@ -1082,7 +1155,7 @@ export const ValuationEngine = {
       sectorPrimaryPerShareIdr: currentBvpsIdr,
       sectorPrimaryPerShareLabel: 'BVPS Siklus',
       sectorSpecificFairValueIdr: cyclicalTargetPriceIdr,
-      sectorAcademicRationale: `[Modul 3: Pure Cyclical — Anti-Value Trap] Mematikan P/E & EPS TTM puncak siklus. Menggunakan Normalized ${actualNormalizedYears}Y EPS Rp ${normalizedEps7YIdr.toLocaleString('id-ID')}/shm (Normalized ROE ${normalizedRoePct.toFixed(1)}%, ω=${rimPersistenceOmega.toFixed(2)}) dan BVPS Rp ${currentBvpsIdr.toLocaleString('id-ID')} menghasilkan Normalized Justified PBV ${normalizedFairPbv}x (Target Rp ${cyclicalTargetPriceIdr.toLocaleString('id-ID')}). Saat ini PBV ${impliedPbv}x berada pada Z-Score ${pbvZScore >= 0 ? '+' : ''}${pbvZScore}σ vs Mean Historis Emiten ${pbv10YMean}x (σ=${pbv10YStdDev}x)${isCyclicalStrongBuyZScore ? ' (≤ -1.5σ → Sinyal STRONG BUY Siklikal Aktif)' : ''}${isCyclicalDerPenalized ? ` [Penalti QMJ: DER ${der.toFixed(2)}x > 1.0x]` : ' [QMJ Lolos: Produsen Biaya Rendah & Neraca Kuat]'}.`,
+      sectorAcademicRationale: `[Modul 3: Pure Cyclical — Anti-Value Trap] Mematikan P/E & EPS TTM puncak siklus. Menggunakan Effective ROE Model ${normalizedRoePct.toFixed(1)}% (ROE TTM ${ttmRoePct.toFixed(1)}%, Ke ${dynamicCostOfEquityPct.toFixed(2)}%, EPS Basis Rp ${normalizedEps7YIdr.toLocaleString('id-ID')}/shm, ω=${rimPersistenceOmega.toFixed(2)}) dan BVPS Rp ${currentBvpsIdr.toLocaleString('id-ID')} menghasilkan Justified PBV ${normalizedFairPbv}x (Target Rp ${cyclicalTargetPriceIdr.toLocaleString('id-ID')}). Saat ini PBV ${impliedPbv}x berada pada Z-Score ${pbvZScore >= 0 ? '+' : ''}${pbvZScore}σ vs Mean Historis Emiten ${pbv10YMean}x (σ=${pbv10YStdDev}x)${cycleConditionDescriptor}${isCyclicalDerPenalized ? ` [Penalti QMJ: DER ${der.toFixed(2)}x > 1.0x]` : ' [QMJ Lolos: Produsen Biaya Rendah & Neraca Kuat]'}.`,
       cwipToAssetsRatio,
       capexToDaRatio,
       capexToRevenueRatio,
@@ -1090,6 +1163,7 @@ export const ValuationEngine = {
       normalizedEps7YIdr,
       historicalNormalizedYears: actualNormalizedYears,
       normalizedRoePct,
+      effectiveModelRoePct: normalizedRoePct,
       pbv10YMean,
       pbv10YStdDev,
       pbvZScore,
@@ -1147,6 +1221,8 @@ export const DynamicEnsembleWeighter = {
     peerCorrelation?: number;
     hscDiscountMultiplier?: number;
     profileValuationLegs?: readonly import('../config/sectorProfiles').SectorValuationLegConfig[];
+    isStructuralBreakDetected?: boolean;
+    structuralBreakBannerText?: string;
     tickRounder: (rawPrice: number) => number;
   }): DynamicEnsembleWeightingResult {
     const {
@@ -1162,6 +1238,8 @@ export const DynamicEnsembleWeighter = {
       ocfToNetIncomeRatio,
       hscDiscountMultiplier = 1.0,
       profileValuationLegs,
+      isStructuralBreakDetected = false,
+      structuralBreakBannerText,
       tickRounder
     } = params;
 
@@ -1223,6 +1301,7 @@ export const DynamicEnsembleWeighter = {
     // If two legs share the BOOK_RETURN cluster group while the 3rd leg is an independent cluster,
     // cap combined BOOK_RETURN weight at 80% so correlated book-return assumptions do not crowd out independent anchors.
     if (
+      !isStructuralBreakDetected &&
       profileValuationLegs &&
       profileValuationLegs.length >= 3 &&
       profileValuationLegs[0].clusterGroup === 'BOOK_RETURN' &&
@@ -1244,10 +1323,26 @@ export const DynamicEnsembleWeighter = {
     const baseRimWeight = wRim;
     const baseEvEbitdaWeight = wEvEbitda5Y;
 
-    // Step 2: Data Confidence Triggers
+    // Step 2: Data Confidence & Structural Break Triggers
     let sectorDisabled = false;
     let rimDisabled = wRim === 0;
-    const evEbitdaDisabled = false;
+    let evEbitdaDisabled = false;
+
+    if (isStructuralBreakDetected) {
+      // PART A.2: Slash Hist Band 5Y weight strictly to 0% (NOT 5%) and redistribute proportionally to Sector Matrix & RIM
+      wEvEbitda5Y = 0;
+      evEbitdaDisabled = true;
+      const twoLegSum = wSector + wRim || 1;
+      wSector = Number((wSector / twoLegSum).toFixed(4));
+      wRim = Number((1 - wSector).toFixed(4));
+      confidenceNotes.push(
+        structuralBreakBannerText ||
+          STRUCTURAL_BREAK_AUDIT_BANNER_TEXT
+      );
+      confidenceNotes.push(
+        `Structural Break Override: Bobot ${relValLabel} dipangkas ke 0% & diredistribusi proporsional ke ${sectorLabel} (${Math.round(wSector * 100)}%) dan ${rimLabel} (${Math.round(wRim * 100)}%).`
+      );
+    }
 
     if (ocfToNetIncomeRatio <= 0 && sector !== 'Properties & Real Estate' && route !== 'PURE_CYCLICAL') {
       wSector = 0;

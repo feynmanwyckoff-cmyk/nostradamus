@@ -429,6 +429,26 @@ export function resolveUiNotificationBadgeMeta(rawMessage: string): UiNotificati
   const msg = String(rawMessage || '').trim();
   const upper = msg.toUpperCase();
 
+  if (upper.includes('STRUCTURAL REGIME BREAK')) {
+    return {
+      badgeLabel: 'STRUCTURAL REGIME BREAK',
+      cleanMessage: msg,
+      pillBgHex: '#B45309',
+      pillTextHex: '#FFFFFF',
+      boxBgHex: '#FFFBEB',
+      boxBorderHex: '#D97706',
+      textHex: '#78350F',
+      pillBgClass: 'bg-[#B45309]',
+      pillTextClass: 'text-white',
+      boxBgClass: 'bg-[#FFFBEB]',
+      boxBorderClass: 'border-[#D97706]/60',
+      boxTextClass: 'text-[#78350F]',
+      canvasBoxFillRgba: 'rgba(245, 158, 11, 0.16)',
+      canvasBoxStrokeRgba: 'rgba(245, 158, 11, 0.78)',
+      canvasTextHex: '#FDE68A',
+    };
+  }
+
   if (upper.includes('GUARDRAIL PROVENANCE SEED_WARN')) {
     return {
       badgeLabel: 'PROVENANCE GUARD',

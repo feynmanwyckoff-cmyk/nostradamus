@@ -56,6 +56,8 @@ import {
   ValuationEngine
 } from './valuationEngine';
 import {
+  computeAnchoredEffectiveRoe,
+  detectStructuralBreak,
   resolveConvictionGrade,
   resolveExecutionThesis,
   runFinancialAudit
@@ -2089,18 +2091,34 @@ function computeMultiStageResidualIncomeValue(params: {
   void der;
 
   // Context-aware cash-adjusted sustainable starting ROE and terminal equilibrium ROE:
-  // For Capex_Aggressor (Rule B), if OCF/NI > 0.50x, do not penalize starting ROE for heavy construction CapEx.
-  const cashQualityAdj =
+  // HARD MATHEMATICAL INVARIANT (PART A.1):
+  // If input roePct (Effective Anchored ROE) < kePct, cashQualityAdj and terminal fade
+  // MUST NOT lift starting or terminal ROE above kePct, and RIM Fair Value MUST be < BVPS (bvps0).
+  const isRoeBelowKe = roePct < kePct;
+  const rawCashQualityAdj =
     effectiveModule === 'Capex_Aggressor' && ocfToNi > 0.50
       ? Math.max(0.98, Math.min(1.08, 0.94 + ocfToNi * 0.14))
       : Math.max(0.78, Math.min(1.08, 0.88 + ocfToNi * 0.12 - accrualPenaltyScore * 0.05));
-  const startRoePct = Math.max(2.0, Math.min(34.0, roePct * cashQualityAdj));
-  const rimTerminalRoePct = Number(
-    Math.max(
-      kePct * 0.85,
-      Math.min(kePct + 5.5, 0.55 * kePct + 0.45 * Math.min(22.0, startRoePct))
-    ).toFixed(2)
-  );
+  const cashQualityAdj = isRoeBelowKe ? Math.min(1.0, rawCashQualityAdj) : rawCashQualityAdj;
+
+  const rawStartRoePct = Math.max(2.0, Math.min(34.0, roePct * cashQualityAdj));
+  const startRoePct = isRoeBelowKe
+    ? Number(Math.max(2.0, Math.min(roePct, kePct - 0.15, rawStartRoePct)).toFixed(2))
+    : rawStartRoePct;
+
+  const rimTerminalRoePct = isRoeBelowKe
+    ? Number(
+        Math.max(
+          2.0,
+          Math.min(kePct - 0.15, 0.65 * startRoePct + 0.35 * Math.min(startRoePct, kePct * 0.92))
+        ).toFixed(2)
+      )
+    : Number(
+        Math.max(
+          kePct * 0.85,
+          Math.min(kePct + 5.5, 0.55 * kePct + 0.45 * Math.min(22.0, startRoePct))
+        ).toFixed(2)
+      );
 
   const keDec = kePct / 100;
   const retentionRatio = Math.max(0.15, Math.min(0.80, 1 - dprPct / 100));
@@ -2130,8 +2148,27 @@ function computeMultiStageResidualIncomeValue(params: {
     (lastResidualIncome * rimPersistenceOmega) /
     ((1 + keDec - rimPersistenceOmega) * Math.pow(1 + keDec, rimFadeYears));
 
-  const rawRimValue = (bvps0 + pvExplicitResidualIncome + pvTerminalResidualIncome) * hscDiscountMultiplier;
-  const rimFairValueIdr = roundToIdxTick(Math.max(50, rawRimValue));
+  // When Effective_ROE < Ke, prevent positive catalyst multipliers from pushing RIM >= BVPS
+  const effectiveRimMultiplier = isRoeBelowKe
+    ? Math.min(1.0, hscDiscountMultiplier)
+    : hscDiscountMultiplier;
+  const rawRimValue =
+    (bvps0 + pvExplicitResidualIncome + pvTerminalResidualIncome) * effectiveRimMultiplier;
+  const unclampedRimIdr = roundToIdxTick(Math.max(50, rawRimValue));
+  const rimUpperInvariantCapIdr = isRoeBelowKe
+    ? roundToIdxTick(
+        Math.max(
+          50,
+          Math.min(
+            bvps0 - 1,
+            bvps0 * Math.min(0.98, Math.max(0.45, startRoePct / Math.max(1, kePct)))
+          )
+        )
+      )
+    : unclampedRimIdr;
+  const rimFairValueIdr = isRoeBelowKe
+    ? Math.min(unclampedRimIdr, rimUpperInvariantCapIdr)
+    : unclampedRimIdr;
 
   return {
     rimFairValueIdr,
@@ -3177,24 +3214,34 @@ export function evaluateJoeliardiOosFundamental(
       : (rawTickerData.roeAvg5Y ?? ttmRoeBasisPct / 100) * 100;
   const histRoe3YPct = (rawTickerData.roeAvg3Y ?? histRoe5YPct / 100) * 100;
 
-  const valuationRoeBasisPct =
+  const isCyclicalRegimeForRoe =
     !isTier2QualityCompounderOverride &&
     (activeProfile.normalizationPolicy === 'MID_CYCLE_7_10Y' ||
-      sectorProfile.regime === 'CYCLICAL_COMMODITIES')
-      ? Math.min(
-          ttmRoeBasisPct,
-          Math.max(6.0, histRoe5YPct * 1.08)
-        )
+      sectorProfile.regime === 'CYCLICAL_COMMODITIES');
+
+  const anchoredRoeBasis = computeAnchoredEffectiveRoe({
+    ticker: stock.ticker,
+    route: isCyclicalRegimeForRoe ? 'PURE_CYCLICAL' : 'STEADY_COMPOUNDER',
+    roeTtmPct: ttmRoeBasisPct,
+    roeAvg3YPct: histRoe3YPct,
+    roeAvg5YPct: histRoe5YPct,
+    costOfEquityKePct: dynamicCostOfEquityPct
+  });
+
+  const valuationRoeBasisPct =
+    ttmRoeBasisPct < dynamicCostOfEquityPct
+      ? anchoredRoeBasis.effectiveModelRoePct
+      : isCyclicalRegimeForRoe
+      ? Math.min(ttmRoeBasisPct, Math.max(6.0, histRoe5YPct * 1.08))
       : activeProfile.normalizationPolicy === 'MEDIAN_5Y'
-      ? Number((0.65 * ttmRoeBasisPct + 0.35 * histRoe5YPct).toFixed(2))
+      ? anchoredRoeBasis.effectiveModelRoePct
       : activeProfile.normalizationPolicy === 'MIN_TTM_AVG3Y' && !isTier2QualityCompounderOverride
       ? Number(Math.min(ttmRoeBasisPct, Math.max(6.0, histRoe3YPct * 1.05)).toFixed(2))
       : ttmRoeBasisPct;
 
-  // FIX 1.1 & FASE 3: Single Source of Truth Damodaran/Gordon Equilibrium Justified PBV
+  // FIX 1.1 & FASE 3 + PART A.1: Single Source of Truth Damodaran/Gordon Equilibrium Justified PBV
   // justifiedPbv = (sustainableRoe - g) / (ke - g), clamped to [0.35x, 6.50x].
-  // Mathematical Invariant: If sustainableRoe < dynamicCostOfEquityPct, justifiedPbv MUST be < 1.00x.
-  // BUGFIX: activeProfile.gCap (e.g. 5.2) and activeProfile.terminalSpreadMin (e.g. 3.8) are already in percentage points (%).
+  // Hard Mathematical Invariant: If sustainableRoe < dynamicCostOfEquityPct, justifiedPbv MUST be < 1.00x (<= 0.98x).
   const sustainableRoe = Math.min(30.5, valuationRoeBasisPct);
   const retentionRatio = Math.max(0.32, 1 - Math.min(68.0, historicalDpr3YPct) / 100);
   const rawGrowth = sustainableRoe * retentionRatio * 0.72;
@@ -3217,7 +3264,7 @@ export function evaluateJoeliardiOosFundamental(
   const rawEquilibriumJustifiedPbv =
     (sustainableRoe - sustainableGrowthRatePct) /
     Math.max(2.0, dynamicCostOfEquityPct - sustainableGrowthRatePct);
-  const justifiedPbvUpperClamp = sustainableRoe < dynamicCostOfEquityPct ? 0.99 : 6.50;
+  const justifiedPbvUpperClamp = sustainableRoe < dynamicCostOfEquityPct ? 0.98 : 6.50;
   const rawDamodaranJustifiedPbv = Number(
     Math.max(
       0.35,
@@ -3267,7 +3314,7 @@ export function evaluateJoeliardiOosFundamental(
   const effectiveSectorForValuation =
     sectorProfile.regime === 'FINANCIALS' ? 'Financials' : stock.sector;
 
-  // METHOD 1: Multi-Stage Residual Income Model (Ohlson-Penman EBO anchored on TTM/Normalized ROE default basis)
+  // METHOD 1: Multi-Stage Residual Income Model (Ohlson-Penman EBO anchored on Single Anchored Effective ROE)
   const rimResult = computeMultiStageResidualIncomeValue({
     ticker: stock.ticker,
     sector: effectiveSectorForValuation,
@@ -3304,7 +3351,7 @@ export function evaluateJoeliardiOosFundamental(
     tickRounder: roundToIdxTick
   });
 
-  // METHOD 2: Modular ValuationEngine Router (Steady Compounder, 2-Stage Capex Aggressor, or Pure Cyclical)
+  // Initial pass of ValuationEngine Router to obtain historical PBV/ROE baselines for Structural Break detection
   let routedValResult = ValuationEngine.calculateFairValue({
     stock: {
       ...stock,
@@ -3320,7 +3367,7 @@ export function evaluateJoeliardiOosFundamental(
     ttmEpsIdr: trailingEpsIdr,
     forwardEpsIdr: estimatedEpsIdr,
     currentBvpsIdr: estimatedBvpsIdr,
-    ttmRoePct: valuationRoeBasisPct,
+    ttmRoePct: ttmRoeBasisPct,
     forwardRoePct: valuationRoeBasisPct,
     ocfToNetIncomeRatio: sectorProfile.isOcfNiAccrualBypassed ? 1.05 : ocfToNetIncomeRatio,
     grossProfitabilityToAssets: sectorProfile.isGpaBypassed ? 22.0 : grossProfitabilityToAssets,
@@ -3365,6 +3412,66 @@ export function evaluateJoeliardiOosFundamental(
     tickRounder: roundToIdxTick
   });
 
+  // PART A.2: STRUCTURAL REGIME BREAK DETECTOR (Anti-Bias Spin-Off & De-Rating)
+  // Triggered BEFORE Ensemble calculation when:
+  // (a) ROE_TTM drops > 45% vs historical 5Y/7Y average,
+  // (b) Current_PBV is > 50% below Hist PBV Band 5Y simultaneously with ROE_TTM < Ke, OR
+  // (c) Sharp contraction in assets/revenue (indication of divestment/spin-off).
+  const historicalPbv5YBaseline =
+    evEbitda5YAnchor.anchorLabel.includes('PBV') && evEbitda5YAnchor.fairEvToEbitda5YMean > 0
+      ? evEbitda5YAnchor.fairEvToEbitda5YMean
+      : routedValResult.pbv10YMean;
+
+  const structuralBreakReport = detectStructuralBreak({
+    ticker: stock.ticker,
+    sector: stock.sector,
+    price,
+    bvps: estimatedBvpsIdr,
+    roeTtmPct: ttmRoeBasisPct,
+    costOfEquityKePct: dynamicCostOfEquityPct,
+    roeAvg3YPct: histRoe3YPct,
+    roeAvg5YPct: Math.max(histRoe5YPct, routedValResult.normalizedRoePct),
+    normalizedMidCycleRoePct: routedValResult.normalizedRoePct,
+    historicalPbv5YMean: historicalPbv5YBaseline,
+    histBandFairPriceIdr: evEbitda5YAnchor.anchorFairPriceIDR,
+    earningsGrowthYoYPct: corpIntercept.earningsGrowthYoYPct
+  });
+
+  if (structuralBreakReport.isStructuralBreakDetected) {
+    routedValResult = ValuationEngine.calculateFairValue({
+      stock: {
+        ...stock,
+        sector: effectiveSectorForValuation,
+        roe: valuationRoeBasisPct,
+        debtToEquity: der,
+        ocfToNetIncomeRatio,
+        capexToDaRatio: syncedCapexToDaRatio,
+        capexToRevenueRatio: syncedCapexToRevenueRatio,
+        accrualRatioToAssets: sectorProfile.isOcfNiAccrualBypassed ? 0 : accrualRatioToAssets
+      },
+      price,
+      ttmEpsIdr: trailingEpsIdr,
+      forwardEpsIdr: estimatedEpsIdr,
+      currentBvpsIdr: estimatedBvpsIdr,
+      ttmRoePct: ttmRoeBasisPct,
+      forwardRoePct: valuationRoeBasisPct,
+      ocfToNetIncomeRatio: sectorProfile.isOcfNiAccrualBypassed ? 1.05 : ocfToNetIncomeRatio,
+      grossProfitabilityToAssets: sectorProfile.isGpaBypassed ? 22.0 : grossProfitabilityToAssets,
+      dynamicCostOfEquityPct,
+      baseGrowthRatePct: sustainableGrowthRatePct,
+      derPenaltyMultiplier,
+      accrualQualityMultiplier,
+      hscDiscountMultiplier,
+      catalystValuationMultiplier: effectiveCatalystMultiplier,
+      rimFairValueIdr,
+      rimFadeYears,
+      rimPersistenceOmega,
+      sbn10YYieldPct: sbnSpot10YPct || 6.75,
+      isStructuralBreakDetected: true,
+      tickRounder: roundToIdxTick
+    });
+  }
+
   // P1.3: DYNAMIC ENSEMBLE WEIGHTING MODULE (Pure Intrinsic Fundamental Legs Only)
   let dynamicEnsemble = DynamicEnsembleWeighter.computeWeights({
     sector: effectiveSectorForValuation,
@@ -3380,6 +3487,8 @@ export function evaluateJoeliardiOosFundamental(
     peerCorrelation: 0.85,
     hscDiscountMultiplier: 1.0,
     profileValuationLegs: activeProfile.valuationLegs,
+    isStructuralBreakDetected: structuralBreakReport.isStructuralBreakDetected,
+    structuralBreakBannerText: structuralBreakReport.bannerText,
     tickRounder: roundToIdxTick
   });
 
@@ -3404,6 +3513,11 @@ export function evaluateJoeliardiOosFundamental(
     epsTTM: estimatedEpsIdr,
     bvps: estimatedBvpsIdr,
     roeTTMPct: ttmRoeBasisPct,
+    effectiveModelRoePct: routedValResult.effectiveModelRoePct,
+    costOfEquityKePct: dynamicCostOfEquityPct,
+    justifiedPbvMultiple: rawDamodaranJustifiedPbv,
+    rimFairValueIdr,
+    structuralBreakReport,
     debtToEquity: der,
     ocfToNetIncomeRatio: sectorProfile.isOcfNiAccrualBypassed ? 1.05 : ocfToNetIncomeRatio,
     ocfTTMIdr: rawTickerData.ocfTTM,
@@ -3459,6 +3573,7 @@ export function evaluateJoeliardiOosFundamental(
       rimPersistenceOmega,
       sbn10YYieldPct: sbnSpot10YPct || 6.75,
       forceRouteOverride: 'STEADY_COMPOUNDER',
+      isStructuralBreakDetected: structuralBreakReport.isStructuralBreakDetected,
       tickRounder: roundToIdxTick
     });
     dynamicEnsemble = DynamicEnsembleWeighter.computeWeights({
@@ -3475,6 +3590,8 @@ export function evaluateJoeliardiOosFundamental(
       peerCorrelation: 0.85,
       hscDiscountMultiplier: 1.0,
       profileValuationLegs: activeProfile.valuationLegs,
+      isStructuralBreakDetected: structuralBreakReport.isStructuralBreakDetected,
+      structuralBreakBannerText: structuralBreakReport.bannerText,
       tickRounder: roundToIdxTick
     });
     ensembleAgg = computeTypeSafeEnsembleFairValue(
@@ -3600,21 +3717,32 @@ export function evaluateJoeliardiOosFundamental(
     tickRounder: roundToIdxTick
   });
 
-  // FIX 1.1: Single Source of Truth Justified PBV across KPI Card 4, Primary Narrative, and Module 2
-  const effectiveSustainableRoeForPbv =
-    valuationModuleRoute === 'PURE_CYCLICAL' ? normalizedRoePct : sustainableRoe;
+  // FIX 1.1 + PART A.1: Single Source of Truth Justified PBV across KPI Card 4, Primary Narrative, and Module 2
+  // Anchored on routedValResult.effectiveModelRoePct. Whenever Effective_ROE < Ke, Justified PBV MUST be < 1.0x (<= 0.98x).
+  const isSectorPrimaryPbvBased =
+    (sectorPrimaryMetricShort || '').toUpperCase() === 'JUSTIFIED PBV' ||
+    (sectorPrimaryMetricShort || '').toUpperCase() === 'NORM PBV';
+  const effectiveModelRoePct = Number(
+    (routedValResult.effectiveModelRoePct ?? sustainableRoe).toFixed(2)
+  );
+  const effectiveSustainableRoeForPbv = effectiveModelRoePct;
   const rawFinalJustifiedPbv =
     (effectiveSustainableRoeForPbv - sustainableGrowthRatePct) /
     Math.max(2.0, dynamicCostOfEquityPct - sustainableGrowthRatePct);
   const finalJustifiedPbvUpperClamp =
-    effectiveSustainableRoeForPbv < dynamicCostOfEquityPct ? 0.99 : 6.50;
-  const singleSourceJustifiedPbv = Number(
-    Math.max(0.35, Math.min(finalJustifiedPbvUpperClamp, rawFinalJustifiedPbv)).toFixed(2)
-  );
+    effectiveSustainableRoeForPbv < dynamicCostOfEquityPct ? 0.98 : 6.50;
+  const singleSourceJustifiedPbv = isSectorPrimaryPbvBased
+    ? Number(Math.min(finalJustifiedPbvUpperClamp, rawSectorPrimaryFairMultiple).toFixed(2))
+    : Number(
+        Math.max(0.35, Math.min(finalJustifiedPbvUpperClamp, rawFinalJustifiedPbv)).toFixed(2)
+      );
 
   // Mathematical Consistency of Fair Multiples at Fair Value: Fair Value / EPS and Fair Value / BVPS
   const joeliardiFairPer = Number((intrinsicValueIdr / Math.max(1, estimatedEpsIdr)).toFixed(2));
-  const joeliardiFairPbv = Number((intrinsicValueIdr / Math.max(1, estimatedBvpsIdr)).toFixed(2));
+  const impliedFairPbvAtIntrinsic = Number(
+    (intrinsicValueIdr / Math.max(1, estimatedBvpsIdr)).toFixed(2)
+  );
+  const joeliardiFairPbv = singleSourceJustifiedPbv;
   const damodaranJustifiedPbv = singleSourceJustifiedPbv;
 
   // MANDATORY PRE-RENDER FINANCIAL AUDITOR (`runFinancialAudit()`)
@@ -3626,6 +3754,12 @@ export function evaluateJoeliardiOosFundamental(
     epsTTM: estimatedEpsIdr,
     bvps: estimatedBvpsIdr,
     roeTTMPct: ttmRoeBasisPct,
+    effectiveModelRoePct,
+    costOfEquityKePct: dynamicCostOfEquityPct,
+    justifiedPbvMultiple: singleSourceJustifiedPbv,
+    rimFairValueIdr,
+    structuralBreakReport,
+    subModuleNarrativesToVerify: [sectorAcademicRationale, ...routedUiNotifications],
     debtToEquity: der,
     ocfToNetIncomeRatio: sectorProfile.isOcfNiAccrualBypassed ? 1.05 : ocfToNetIncomeRatio,
     ocfTTMIdr: rawTickerData.ocfTTM,
@@ -3637,24 +3771,29 @@ export function evaluateJoeliardiOosFundamental(
     currentRoute: valuationModuleRoute,
     isTier2QualityCompounderOverride: isPostOverrideQualityCompounder,
     reportedFairPer: joeliardiFairPer,
-    reportedFairPbv: joeliardiFairPbv,
+    reportedFairPbv: impliedFairPbvAtIntrinsic,
     isStatArbValid,
     isRfStale: sanityReport.isRfStale,
     isCoreFundamentalsSeed: prelimConvictionCappedByLineage
   });
 
   // Package final comprehensive ValuationReport object
-  const combinedUiNotifications = [
-    ...(financialAuditReport.warnings.length > 0 ? financialAuditReport.warnings : []),
-    ...(sectorProfile.isCyclePeakWarning && sectorProfile.cyclePeakWarningText
-      ? [sectorProfile.cyclePeakWarningText]
-      : []),
-    ...routedUiNotifications,
-    ...sanityReport.reasons,
-    ...(grahamBenchmark.isFloorClamped && grahamBenchmark.floorClampDiagnosticLog
-      ? [grahamBenchmark.floorClampDiagnosticLog]
-      : [])
-  ];
+  const combinedUiNotifications = Array.from(
+    new Set([
+      ...(structuralBreakReport.isStructuralBreakDetected && structuralBreakReport.bannerText
+        ? [structuralBreakReport.bannerText]
+        : []),
+      ...(financialAuditReport.warnings.length > 0 ? financialAuditReport.warnings : []),
+      ...(sectorProfile.isCyclePeakWarning && sectorProfile.cyclePeakWarningText
+        ? [sectorProfile.cyclePeakWarningText]
+        : []),
+      ...routedUiNotifications,
+      ...sanityReport.reasons,
+      ...(grahamBenchmark.isFloorClamped && grahamBenchmark.floorClampDiagnosticLog
+        ? [grahamBenchmark.floorClampDiagnosticLog]
+        : [])
+    ])
+  );
 
   const finalValuationReport = ValuationEngine.packageValuationReport({
     target_price: intrinsicValueIdr,
@@ -3672,9 +3811,6 @@ export function evaluateJoeliardiOosFundamental(
       : dynamicEnsemble.ensembleAntiJunkMultiplier
   });
 
-  const isSectorPrimaryPbvBased =
-    (sectorPrimaryMetricShort || '').toUpperCase() === 'JUSTIFIED PBV' ||
-    (sectorPrimaryMetricShort || '').toUpperCase() === 'NORM PBV';
   const sectorPrimaryImpliedMultiple = isSectorPrimaryPbvBased
     ? impliedPbv
     : rawSectorPrimaryImpliedMultiple;
@@ -3709,7 +3845,7 @@ export function evaluateJoeliardiOosFundamental(
       shortLabel: 'Intrinsic Ensemble',
       metricBasis: `${wSecPct}% ${sectorPrimaryMetricShort} + ${wRimPct}% RIM (${rimFadeYears}Y, ω=${rimPersistenceOmega}) + ${wEvPct}% ${evEbitda5YAnchor.anchorLabel} (${ensembleFormulaAudit})`,
       impliedMultipleLabel: `PER ${impliedPer}x · PBV ${impliedPbv}x`,
-      fairMultipleLabel: `Wajar PER ${joeliardiFairPer}x · PBV ${joeliardiFairPbv}x`,
+      fairMultipleLabel: `Wajar PER ${joeliardiFairPer}x · Justified PBV ${singleSourceJustifiedPbv}x (Implied PBV ${impliedFairPbvAtIntrinsic}x)`,
       fairPriceIdr: intrinsicValueIdr,
       mosPct: marginOfSafetyPct,
       upsideDownsidePct,
@@ -3720,7 +3856,7 @@ export function evaluateJoeliardiOosFundamental(
       id: 'sector_specific_matrix',
       name: `${sectorPrimaryMetricLabel}`,
       shortLabel: `Modul (${sectorPrimaryMetricShort})`,
-      metricBasis: `${sectorPrimaryPerShareLabel}: Rp ${sectorPrimaryPerShareIdr.toLocaleString('id-ID')}/shm${dynamicEnsemble.legs[0].isOutlierSlashed ? ' [Outlier Dipangkas ke 5%]' : ''}`,
+      metricBasis: `${sectorPrimaryPerShareLabel}: Rp ${sectorPrimaryPerShareIdr.toLocaleString('id-ID')}/shm · Effective ROE ${effectiveModelRoePct.toFixed(1)}% (ROE TTM ${ttmRoeBasisPct.toFixed(1)}%)${dynamicEnsemble.legs[0].isOutlierSlashed ? ' [Outlier Dipangkas ke 5%]' : ''}`,
       impliedMultipleLabel: `Implied ${sectorPrimaryMetricShort} ${sectorPrimaryImpliedMultiple}x`,
       fairMultipleLabel: `Wajar ${sectorPrimaryMetricShort} ${sectorPrimaryFairMultiple}x`,
       fairPriceIdr: sectorSpecificFairValueIdr,
@@ -3733,7 +3869,7 @@ export function evaluateJoeliardiOosFundamental(
       id: 'multistage_rim',
       name: `Multi-Stage Residual Income (Ohlson-Penman ${rimFadeYears}Y · ω=${rimPersistenceOmega})`,
       shortLabel: `RIM ${rimFadeYears}Y Fade`,
-      metricBasis: `BVPS Rp ${estimatedBvpsIdr.toLocaleString('id-ID')} · TTM ROE ${ttmRoeBasisPct.toFixed(1)}% · ω=${rimPersistenceOmega}${wRimPct === 0 ? ' [Dimatikan pada Siklikal/Properti]' : dynamicEnsemble.legs[1].isOutlierSlashed ? ' [Outlier Dipangkas ke 5%]' : ''}`,
+      metricBasis: `BVPS Rp ${estimatedBvpsIdr.toLocaleString('id-ID')} · Effective ROE ${effectiveModelRoePct.toFixed(1)}% (ROE TTM ${ttmRoeBasisPct.toFixed(1)}%) vs Ke ${dynamicCostOfEquityPct.toFixed(2)}% · ω=${rimPersistenceOmega}${wRimPct === 0 ? ' [Dimatikan pada Siklikal/Properti]' : dynamicEnsemble.legs[1].isOutlierSlashed ? ' [Outlier Dipangkas ke 5%]' : ''}`,
       impliedMultipleLabel: `Implied PBV ${impliedPbv}x`,
       fairMultipleLabel: `Justified PBV ${damodaranJustifiedPbv}x`,
       fairPriceIdr: rimFairValueIdr,
@@ -3745,7 +3881,7 @@ export function evaluateJoeliardiOosFundamental(
       id: 'historical_evebitda_5y',
       name: `${evEbitda5YAnchor.anchorLabel} (Jangkar Fundamental Intrinsik 5Y)`,
       shortLabel: evEbitda5YAnchor.anchorLabel,
-      metricBasis: `EBITDA/Shm: Rp ${evEbitda5YAnchor.ebitdaPerShareIDR.toLocaleString('id-ID')}${dynamicEnsemble.legs[2].isOutlierSlashed ? ' [Outlier Dipangkas ke 5%]' : ''}`,
+      metricBasis: `EBITDA/Shm: Rp ${evEbitda5YAnchor.ebitdaPerShareIDR.toLocaleString('id-ID')}${structuralBreakReport.isStructuralBreakDetected ? ' [Structural Break: Bobot Dipangkas 0%]' : dynamicEnsemble.legs[2].isOutlierSlashed ? ' [Outlier Dipangkas ke 5%]' : ''}`,
       impliedMultipleLabel: `Implied ${evEbitda5YAnchor.impliedEvToEbitda}x`,
       fairMultipleLabel: `Mean 5Y ${evEbitda5YAnchor.fairEvToEbitda5YMean}x`,
       fairPriceIdr: evEbitda5YAnchor.anchorFairPriceIDR,
@@ -4996,6 +5132,9 @@ export function evaluateJoeliardiOosFundamental(
     dynamicCostOfEquityPct,
     sustainableGrowthRatePct,
     damodaranJustifiedPbv,
+    effectiveModelRoePct,
+    impliedFairPbvAtIntrinsic,
+    structuralBreakReport,
     betaWeightedSizingCapPct,
     rimFairValueIdr,
     rimFadeYears,

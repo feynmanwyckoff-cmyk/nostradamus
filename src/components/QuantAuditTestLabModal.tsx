@@ -53,24 +53,24 @@ export const QuantAuditTestLabModal: React.FC<QuantAuditTestLabModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 backdrop-blur-xs sm:p-5">
-      <div className="flex max-h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-lg border border-stone-300 bg-[#FAF9F6] text-stone-900 shadow-2xl">
+      <div className="flex max-h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-lg border border-[#E4E2DD] bg-[#FAF9F6] text-[#111315] shadow-2xl">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-stone-300 bg-white px-5 py-3.5">
+        <div className="flex items-center justify-between border-b border-[#E4E2DD] bg-[#FFFFFF] px-5 py-3.5">
           <div className="flex items-center gap-3">
-            <div className="rounded border border-emerald-300 bg-emerald-50 p-2 text-emerald-800">
+            <div className="rounded border border-[#059669]/40 bg-[#059669]/15 p-2 text-[#0D5C46]">
               <FlaskConical className="h-5 w-5" />
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <span className="font-mono text-[10px] font-bold tracking-wider text-amber-700 uppercase">
+                <span className="font-mono text-[10px] font-bold tracking-wider text-[#D97706] bb-amber uppercase">
                   NOSTRADAMUS QUANT TERMINAL // INSTITUTIONAL AUDIT LAB
                 </span>
-                <span className="rounded border border-emerald-300 bg-emerald-100 px-2 py-0.5 font-mono text-[10px] font-bold text-emerald-900">
+                <span className="rounded border border-[#059669]/40 bg-[#059669]/15 px-2 py-0.5 font-mono text-[10px] font-bold text-[#0D5C46]">
                   {passedTests}/{totalTests} SUITES PASS ({passedAssertions}/{totalAssertions}{' '}
                   ASSERTIONS)
                 </span>
               </div>
-              <h3 className="mt-0.5 text-base font-bold text-stone-900">
+              <h3 className="mt-0.5 text-base font-bold text-[#111315]">
                 Unit Test Verification Suite &amp; 3-Profile Auto-Adapt Sanity Check (P0–P2)
               </h3>
             </div>
@@ -79,7 +79,7 @@ export const QuantAuditTestLabModal: React.FC<QuantAuditTestLabModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="cursor-pointer rounded border border-stone-300 bg-white p-1.5 text-stone-500 transition-colors hover:border-rose-600 hover:bg-rose-600 hover:text-white"
+            className="cursor-pointer rounded border border-[#E4E2DD] bg-[#FAF9F6] p-1.5 text-neutral-500 transition-colors hover:border-rose-600 hover:bg-rose-600 hover:text-white"
             title="Tutup Audit Test Lab"
           >
             <X className="h-4 w-4" />
@@ -87,7 +87,7 @@ export const QuantAuditTestLabModal: React.FC<QuantAuditTestLabModalProps> = ({
         </div>
 
         {/* Filter & Re-run Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-200 bg-stone-100 px-5 py-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E4E2DD] bg-[#FAF9F6] px-5 py-2.5">
           <div className="flex items-center gap-1.5">
             {(['ALL', 'P0', 'P1', 'P2'] as const).map((prio) => (
               <button
@@ -96,8 +96,8 @@ export const QuantAuditTestLabModal: React.FC<QuantAuditTestLabModalProps> = ({
                 onClick={() => setFilterPriority(prio)}
                 className={`cursor-pointer rounded border px-3 py-1 font-mono text-xs font-bold transition-colors ${
                   filterPriority === prio
-                    ? 'border-stone-900 bg-stone-900 text-white'
-                    : 'border-stone-300 bg-white text-stone-700 hover:bg-stone-200'
+                    ? 'border-[#D97706] bg-[#D97706] text-white'
+                    : 'border-[#E4E2DD] bg-[#FFFFFF] text-neutral-700 hover:border-[#D97706]/50'
                 }`}
               >
                 {prio === 'ALL'
@@ -122,25 +122,25 @@ export const QuantAuditTestLabModal: React.FC<QuantAuditTestLabModalProps> = ({
         </div>
 
         {/* Test Cases List + 3-Profile Auto-Adapt Verification Table */}
-        <div className="flex-1 space-y-4 overflow-y-auto p-5">
+        <div className="flex-1 space-y-4 overflow-y-auto p-5 table-scroll-container">
           {/* 3-Profile Auto-Adapt Verification Matrix */}
-          <div className="rounded-lg border border-emerald-300 bg-white p-4 shadow-2xs">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-200 pb-2.5">
+          <div className="rounded-lg border border-[#059669]/45 bg-[#FFFFFF] p-4 shadow-2xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E4E2DD] pb-2.5">
               <div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="rounded border border-emerald-400 bg-emerald-50 px-2 py-0.5 font-mono text-[10px] font-bold text-emerald-900">
+                  <span className="rounded border border-[#059669]/45 bg-[#059669]/15 px-2 py-0.5 font-mono text-[10px] font-bold text-[#0D5C46]">
                     SIMULASI VERIFIKASI 3 PROFIL EMITEN (AUTO-ADAPT SANITY CHECK)
                   </span>
-                  <span className="font-mono text-xs font-bold text-stone-900">
+                  <span className="font-mono text-xs font-bold text-[#111315]">
                     2-Tier Fundamental-First Router · Dynamic Ensemble · Strict StatArb · runFinancialAudit()
                   </span>
                 </div>
-                <p className="mt-1 text-xs text-stone-600">
+                <p className="mt-1 text-xs text-neutral-600">
                   Perbandingan simultan antara Basic Materials berkarakter Consumer Quality (AVIA/ARNA), Basic Materials Komoditas Murni (ANTM/MDKA), dan Perbankan (BBCA/BRIS).
                 </p>
               </div>
-              <span className="inline-flex items-center gap-1 rounded border border-emerald-300 bg-emerald-100 px-2.5 py-0.5 font-mono text-[11px] font-bold text-emerald-900">
-                <ShieldCheck className="h-3.5 w-3.5 text-emerald-700" />
+              <span className="inline-flex items-center gap-1 rounded border border-[#059669]/45 bg-[#059669]/15 px-2.5 py-0.5 font-mono text-[11px] font-bold text-[#0D5C46]">
+                <ShieldCheck className="h-3.5 w-3.5 text-[#0D5C46]" />
                 AUTO-ADAPT VERIFIED
               </span>
             </div>
@@ -148,7 +148,7 @@ export const QuantAuditTestLabModal: React.FC<QuantAuditTestLabModalProps> = ({
             <div className="mt-3 overflow-x-auto">
               <table className="w-full border-collapse text-left font-mono text-[11px]">
                 <thead>
-                  <tr className="border-b border-stone-300 bg-stone-100 text-[10px] font-bold text-stone-700 uppercase">
+                  <tr className="border-b border-[#E4E2DD] bg-[#FAF9F6] text-[10px] font-bold text-neutral-600 uppercase">
                     <th className="px-2.5 py-2">Emiten &amp; Sektor IDX</th>
                     <th className="px-2.5 py-2">DNA Fundamental</th>
                     <th className="px-2.5 py-2">2-Tier Adaptive Route</th>
@@ -158,22 +158,22 @@ export const QuantAuditTestLabModal: React.FC<QuantAuditTestLabModalProps> = ({
                     <th className="px-2.5 py-2">runFinancialAudit()</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-stone-200">
+                <tbody className="divide-y divide-[#E4E2DD]">
                   {threeProfileRows.map((row) => (
-                    <tr key={row.ticker} className="hover:bg-stone-50">
+                    <tr key={row.ticker}>
                       <td className="px-2.5 py-2 align-top">
-                        <div className="font-bold text-stone-900">
+                        <div className="font-bold text-[#111315]">
                           {row.ticker}{' '}
-                          <span className="font-normal text-stone-500">({row.idxSector})</span>
+                          <span className="font-normal text-neutral-500">({row.idxSector})</span>
                         </div>
-                        <div className="text-[10px] text-stone-500">{row.subIndustry}</div>
+                        <div className="text-[10px] text-neutral-500">{row.subIndustry}</div>
                       </td>
                       <td className="px-2.5 py-2 align-top tabular-nums">
-                        <div>
-                          ROE: <strong className="text-emerald-800">{row.roeTtmPct}%</strong> · DER:{' '}
+                        <div className="text-[#111315]">
+                          ROE: <strong className="text-[#0D5C46]">{row.roeTtmPct}%</strong> · DER:{' '}
                           <strong>{row.derRatio}x</strong>
                         </div>
-                        <div className="text-[10px] text-stone-600">
+                        <div className="text-[10px] text-neutral-600">
                           GP/A: {row.gpaPct}% · OCF/NI: {row.ocfToNiRatio}x
                         </div>
                       </td>
@@ -182,45 +182,45 @@ export const QuantAuditTestLabModal: React.FC<QuantAuditTestLabModalProps> = ({
                           <span
                             className={`rounded border px-1.5 py-0.5 text-[10px] font-bold ${
                               row.isQualityCompounderOverride
-                                ? 'border-emerald-400 bg-emerald-50 text-emerald-900'
+                                ? 'border-[#059669]/45 bg-[#059669]/15 text-[#0D5C46]'
                                 : row.effectiveRoute === 'PURE_CYCLICAL'
-                                ? 'border-amber-400 bg-amber-50 text-amber-900'
-                                : 'border-sky-400 bg-sky-50 text-sky-900'
+                                ? 'border-[#D97706]/45 bg-[#D97706]/15 text-[#D97706] bb-amber'
+                                : 'border-[#0284C7]/45 bg-[#0284C7]/15 text-[#0284C7] bb-cyan'
                             }`}
                           >
                             {row.effectiveRoute}
                           </span>
                           {row.isQualityCompounderOverride && (
-                            <span className="rounded bg-emerald-800 px-1.5 py-0.5 text-[9px] font-bold text-white">
+                            <span className="rounded bg-[#0D5C46] px-1.5 py-0.5 text-[9px] font-bold text-white">
                               TIER-2 DNA OVERRIDE
                             </span>
                           )}
                         </div>
-                        <div className="mt-0.5 text-[10px] text-stone-500">
+                        <div className="mt-0.5 text-[10px] text-neutral-500">
                           Archetype: {row.archetype}
                         </div>
                       </td>
                       <td className="px-2.5 py-2 align-top tabular-nums">
-                        <div className="font-bold text-stone-900">{row.ensembleWeightsLabel}</div>
-                        <div className="text-[9.5px] text-stone-500">{row.leg1Summary}</div>
-                        <div className="text-[9.5px] text-stone-500">{row.leg2Summary}</div>
-                        <div className="text-[9.5px] text-stone-500">{row.leg3Summary}</div>
+                        <div className="font-bold text-[#111315]">{row.ensembleWeightsLabel}</div>
+                        <div className="text-[9.5px] text-neutral-500">{row.leg1Summary}</div>
+                        <div className="text-[9.5px] text-neutral-500">{row.leg2Summary}</div>
+                        <div className="text-[9.5px] text-neutral-500">{row.leg3Summary}</div>
                       </td>
                       <td className="px-2.5 py-2 align-top tabular-nums">
-                        <div>
+                        <div className="text-[#111315]">
                           Justified PBV:{' '}
-                          <strong className="text-amber-800">{row.justifiedPbv.toFixed(2)}x</strong>
+                          <strong className="text-[#D97706] bb-amber">{row.justifiedPbv.toFixed(2)}x</strong>
                         </div>
-                        <div>
+                        <div className="text-[#111315]">
                           Fair:{' '}
-                          <strong className="text-emerald-800">
+                          <strong className="text-[#0D5C46]">
                             Rp {row.intrinsicValueIdr.toLocaleString('id-ID')}
                           </strong>{' '}
-                          <span className="text-[10px] text-stone-500">
+                          <span className="text-[10px] text-neutral-500">
                             (Px Rp {row.spotPriceIdr.toLocaleString('id-ID')})
                           </span>
                         </div>
-                        <div className="text-[10px] text-stone-500">
+                        <div className="text-[10px] text-neutral-500">
                           Ke {row.kePct}% · g {row.sustainableGrowthPct}% · PER Wajar{' '}
                           {row.reconciledImpliedPer.toFixed(1)}x
                         </div>
@@ -229,8 +229,8 @@ export const QuantAuditTestLabModal: React.FC<QuantAuditTestLabModalProps> = ({
                         <span
                           className={`inline-block rounded border px-1.5 py-0.5 text-[10px] font-bold ${
                             row.statArbValid
-                              ? 'border-sky-300 bg-sky-50 text-sky-900'
-                              : 'border-stone-300 bg-stone-100 text-stone-700'
+                              ? 'border-[#0284C7]/45 bg-[#0284C7]/15 text-[#0284C7] bb-cyan'
+                              : 'border-[#E4E2DD] bg-[#FAF9F6] text-neutral-600'
                           }`}
                         >
                           {row.statArbStatusLabel}
@@ -238,14 +238,14 @@ export const QuantAuditTestLabModal: React.FC<QuantAuditTestLabModalProps> = ({
                       </td>
                       <td className="px-2.5 py-2 align-top">
                         <div className="flex items-center gap-1">
-                          <span className="rounded border border-emerald-300 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-900">
+                          <span className="rounded border border-[#059669]/45 bg-[#059669]/15 px-1.5 py-0.5 text-[10px] font-bold text-[#0D5C46]">
                             {row.auditStatus}
                           </span>
-                          <span className="rounded border border-stone-300 bg-stone-100 px-1.5 py-0.5 text-[9.5px] font-semibold text-stone-700">
+                          <span className="rounded border border-[#E4E2DD] bg-[#FAF9F6] px-1.5 py-0.5 text-[9.5px] font-semibold text-neutral-600">
                             CONF: {row.dataConfidence}
                           </span>
                         </div>
-                        <div className="mt-0.5 text-[9.5px] text-stone-600">
+                        <div className="mt-0.5 text-[9.5px] text-neutral-600">
                           Implied PBV={row.reconciledImpliedPbv.toFixed(2)}x · TSY Clean ✓
                         </div>
                       </td>
@@ -258,26 +258,26 @@ export const QuantAuditTestLabModal: React.FC<QuantAuditTestLabModalProps> = ({
           {filtered.map((tc) => (
             <div
               key={tc.id}
-              className="rounded-lg border border-stone-300 bg-white p-4 shadow-2xs"
+              className="rounded-lg border border-[#E4E2DD] bg-[#FFFFFF] p-4 shadow-2xs"
             >
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-200 pb-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E4E2DD] pb-2.5">
                 <div className="flex flex-wrap items-center gap-2">
                   <span
                     className={`rounded border px-2 py-0.5 font-mono text-[10px] font-bold ${
                       tc.priority === 'P0'
-                        ? 'border-rose-300 bg-rose-50 text-rose-900'
+                        ? 'border-[#E11D48]/45 bg-[#E11D48]/15 text-[#9E2A2B]'
                         : tc.priority === 'P1'
-                        ? 'border-sky-300 bg-sky-50 text-sky-900'
-                        : 'border-amber-300 bg-amber-50 text-amber-900'
+                        ? 'border-[#0284C7]/45 bg-[#0284C7]/15 text-[#0284C7] bb-cyan'
+                        : 'border-[#D97706]/45 bg-[#D97706]/15 text-[#D97706] bb-amber'
                     }`}
                   >
                     {tc.priority}
                   </span>
-                  <span className="font-mono text-xs font-bold text-stone-900">{tc.title}</span>
+                  <span className="font-mono text-xs font-bold text-[#111315]">{tc.title}</span>
                 </div>
 
                 <div className="flex items-center gap-2">
-                  <span className="rounded border border-stone-300 bg-stone-100 px-2 py-0.5 font-mono text-[10px] font-semibold text-stone-700">
+                  <span className="rounded border border-[#E4E2DD] bg-[#FAF9F6] px-2 py-0.5 font-mono text-[10px] font-semibold text-neutral-600">
                     {tc.scenarioType === 'CLEAN_DATA'
                       ? 'SKENARIO DATA BERSIH'
                       : 'SKENARIO DATA RUSAK / STRESS'}
@@ -285,28 +285,28 @@ export const QuantAuditTestLabModal: React.FC<QuantAuditTestLabModalProps> = ({
                   <span
                     className={`inline-flex items-center gap-1 rounded border px-2.5 py-0.5 font-mono text-[11px] font-bold ${
                       tc.passed
-                        ? 'border-emerald-300 bg-emerald-100 text-emerald-900'
-                        : 'border-rose-300 bg-rose-100 text-rose-900'
+                        ? 'border-[#059669]/45 bg-[#059669]/15 text-[#0D5C46]'
+                        : 'border-[#E11D48]/45 bg-[#E11D48]/15 text-[#9E2A2B]'
                     }`}
                   >
                     {tc.passed ? (
-                      <ShieldCheck className="h-3.5 w-3.5 text-emerald-700" />
+                      <ShieldCheck className="h-3.5 w-3.5 text-[#0D5C46]" />
                     ) : (
-                      <ShieldAlert className="h-3.5 w-3.5 text-rose-700" />
+                      <ShieldAlert className="h-3.5 w-3.5 text-[#9E2A2B]" />
                     )}
                     {tc.passed ? 'PASS' : 'FAIL'}
                   </span>
                 </div>
               </div>
 
-              <div className="mt-2.5 grid grid-cols-1 gap-2 rounded border border-stone-200 bg-stone-50 p-2.5 font-mono text-[11px] sm:grid-cols-2">
+              <div className="mt-2.5 grid grid-cols-1 gap-2 rounded border border-[#E4E2DD] bg-[#FAF9F6] p-2.5 font-mono text-[11px] sm:grid-cols-2">
                 <div>
-                  <span className="font-bold text-stone-500">Expected: </span>
-                  <span className="text-stone-800">{tc.expectedSummary}</span>
+                  <span className="font-bold text-neutral-500">Expected: </span>
+                  <span className="text-[#111315]">{tc.expectedSummary}</span>
                 </div>
                 <div>
-                  <span className="font-bold text-stone-500">Actual: </span>
-                  <span className="font-semibold text-emerald-900">{tc.actualSummary}</span>
+                  <span className="font-bold text-neutral-500">Actual: </span>
+                  <span className="font-semibold text-[#0D5C46]">{tc.actualSummary}</span>
                 </div>
               </div>
 
@@ -314,19 +314,19 @@ export const QuantAuditTestLabModal: React.FC<QuantAuditTestLabModalProps> = ({
                 {tc.assertions.map((asrt, idx) => (
                   <div
                     key={idx}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded border border-stone-200/80 bg-white px-2.5 py-1.5 font-mono text-[11px]"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded border border-[#E4E2DD] bg-[#FFFFFF] px-2.5 py-1.5 font-mono text-[11px]"
                   >
                     <div className="flex items-center gap-2">
                       <CheckCircle2
                         className={`h-3.5 w-3.5 shrink-0 ${
-                          asrt.passed ? 'text-emerald-600' : 'text-rose-600'
+                          asrt.passed ? 'text-[#0D5C46]' : 'text-[#9E2A2B]'
                         }`}
                       />
-                      <span className="font-medium text-stone-800">{asrt.label}</span>
+                      <span className="font-medium text-[#111315]">{asrt.label}</span>
                     </div>
-                    <div className="text-[10px] text-stone-500 tabular-nums">
-                      Exp: <strong className="text-stone-700">{asrt.expected}</strong> · Act:{' '}
-                      <strong className="text-emerald-800">{asrt.actual}</strong>
+                    <div className="text-[10px] text-neutral-500 tabular-nums">
+                      Exp: <strong className="text-neutral-700">{asrt.expected}</strong> · Act:{' '}
+                      <strong className="text-[#0D5C46]">{asrt.actual}</strong>
                     </div>
                   </div>
                 ))}

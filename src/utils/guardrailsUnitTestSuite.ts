@@ -273,6 +273,65 @@ export function runThreeProfileAutoAdaptSimulation(): ThreeProfileAutoAdaptSimul
     nimPct: 5.6
   });
 
+  // Profile 3C: BTPS — Bank BTPN Syariah Tbk (Financials De-Rating: ROE TTM 11.9% < Ke ~12.55%, BVPS Rp 1.378)
+  const btpsStock = buildDeterministicProfileStock('BTPS', {
+    ticker: 'BTPS',
+    name: 'Bank BTPN Syariah Tbk',
+    sector: 'Financials',
+    lastPrice: 1210,
+    sharesOutstanding: 7_703_700_000,
+    equityAttributableIdr: 10_615_698_600_000, // BVPS Rp 1,378
+    netIncomeTTMIdr: 1_263_268_133_400, // EPS ~Rp 164, ROE TTM 11.9% < Ke
+    revenueTTMIdr: 5_450_000_000_000,
+    operatingProfitTTMIdr: 1_650_000_000_000,
+    ebitdaTTMIdr: 1_820_000_000_000,
+    totalAssetsIdr: 21_400_000_000_000,
+    totalDebtIdr: 1_200_000_000_000,
+    cashAndEquivalentsIdr: 3_100_000_000_000,
+    ocfTTMIdr: 1_420_000_000_000,
+    capexTTMIdr: 140_000_000_000,
+    daTTMIdr: 110_000_000_000,
+    roe: 11.9,
+    roeMedian5YPct: 24.5,
+    debtToEquity: 1.0,
+    operatingMargin: 30.2,
+    dividendYieldPct: 4.1,
+    forwardDividendYieldPct: 4.1,
+    beta1Y: 1.12,
+    volatilityAnn: 29.0,
+    carPct: 48.5,
+    nplPct: 3.1,
+    nimPct: 24.0
+  });
+
+  // Profile 2C: ADRO — Alamtri Resources Indonesia Tbk (Energy Post-Spin-Off AADI: ROE TTM 8.9% < Ke ~12.47%, BVPS Rp 3.195)
+  const adroStock = buildDeterministicProfileStock('ADRO', {
+    ticker: 'ADRO',
+    name: 'Alamtri Resources Indonesia Tbk',
+    sector: 'Energy',
+    lastPrice: 2320,
+    sharesOutstanding: 30_758_665_000,
+    equityAttributableIdr: 98_273_934_675_000, // BVPS Rp 3,195
+    netIncomeTTMIdr: 8_746_380_186_075, // EPS ~Rp 284.35, ROE TTM 8.9% < Ke
+    revenueTTMIdr: 32_500_000_000_000,
+    operatingProfitTTMIdr: 11_400_000_000_000,
+    ebitdaTTMIdr: 13_800_000_000_000,
+    totalAssetsIdr: 142_000_000_000_000,
+    totalDebtIdr: 19_500_000_000_000,
+    cashAndEquivalentsIdr: 28_400_000_000_000,
+    ocfTTMIdr: 10_200_000_000_000,
+    capexTTMIdr: 4_800_000_000_000,
+    daTTMIdr: 2_400_000_000_000,
+    roe: 8.9,
+    roeMedian5YPct: 22.4,
+    debtToEquity: 0.20,
+    operatingMargin: 35.1,
+    dividendYieldPct: 5.5,
+    forwardDividendYieldPct: 5.5,
+    beta1Y: 1.09,
+    volatilityAnn: 31.0
+  });
+
   const profiles: Array<{
     group: ThreeProfileAutoAdaptSimulationRow['profileGroup'];
     groupLabel: string;
@@ -290,13 +349,18 @@ export function runThreeProfileAutoAdaptSimulation(): ThreeProfileAutoAdaptSimul
     },
     {
       group: 'BASIC_MATERIALS_PURE_COMMODITY',
-      groupLabel: '2. Basic Materials — Pure Commodity & Upstream Mining',
+      groupLabel: '2. Basic Materials / Energy — Pure Commodity & Structural Break Audit',
       stock: antmStock
     },
     {
       group: 'BASIC_MATERIALS_PURE_COMMODITY',
-      groupLabel: '2. Basic Materials — Pure Commodity & Upstream Mining',
+      groupLabel: '2. Basic Materials / Energy — Pure Commodity & Structural Break Audit',
       stock: mdkaStock
+    },
+    {
+      group: 'BASIC_MATERIALS_PURE_COMMODITY',
+      groupLabel: '2. Basic Materials / Energy — Pure Commodity & Structural Break Audit',
+      stock: adroStock
     },
     {
       group: 'FINANCIALS_BANKING',
@@ -307,6 +371,11 @@ export function runThreeProfileAutoAdaptSimulation(): ThreeProfileAutoAdaptSimul
       group: 'FINANCIALS_BANKING',
       groupLabel: '3. Financials / Perbankan — Justified PBV (ROE & CoE)',
       stock: brisStock
+    },
+    {
+      group: 'FINANCIALS_BANKING',
+      groupLabel: '3. Financials / Perbankan — Justified PBV (ROE & CoE)',
+      stock: btpsStock
     }
   ];
 
@@ -1499,6 +1568,163 @@ export function runInstitutionalGuardrailsUnitTests(): UnitTestCaseResult[] {
       passed: assertions.every((a) => a.passed),
       expectedSummary: 'Seluruh 5 celah matematis & UX (Z-Score, Upside vs MoS, Standby 0%, Skor Tunggal, G-J Floor Override) lolos 100%',
       actualSummary: `Z=${antmPbvZScore}σ (${antmEval.historicalNormalizedYears}Y) | Upside=${holdEval.upsideDownsidePct}% vs MoS=${holdEval.marginOfSafetyPct}% | Active=${holdEval.activeAllocationPct}% | Score=${holdEval.finalConvictionScore}/100 | G-J Floor=Rp ${floorCompounder.standaloneFloor}`,
+      assertions
+    });
+  }
+
+  // ============================================================================
+  // TEST 14 (P0): PART A — ROE < Ke INVARIANT, STRUCTURAL BREAK 0% HIST BAND, & SINGLE-VERDICT HIERARCHY (AVIA, BTPS, ADRO)
+  // ============================================================================
+  {
+    const simRows = runThreeProfileAutoAdaptSimulation();
+    const aviaRow = simRows.find((r) => r.ticker === 'AVIA');
+    const btpsRow = simRows.find((r) => r.ticker === 'BTPS');
+    const adroRow = simRows.find((r) => r.ticker === 'ADRO');
+
+    const testUniverse = buildIdx100StockUniverse(40);
+    const baseFallback = testUniverse[0];
+    const buildTestProfileStock = (ticker: string, overrides: Partial<StockMetrics>): StockMetrics => {
+      const found = testUniverse.find((s) => s.ticker.toUpperCase() === ticker) ?? {
+        ...baseFallback,
+        ticker,
+        idxTicker: `IDX:${ticker}`,
+        yfTicker: `${ticker}.JK`,
+        name: `${ticker} Tbk`
+      };
+      return {
+        ...found,
+        ...overrides,
+        fundamentalsSource: 'LIVE_YAHOO_API',
+        priceSource: 'LIVE_YAHOO_API',
+        rfLastUpdated: new Date().toISOString().slice(0, 10)
+      };
+    };
+
+    const btpsStock = buildTestProfileStock('BTPS', {
+      ticker: 'BTPS',
+      name: 'Bank BTPN Syariah Tbk',
+      sector: 'Financials',
+      lastPrice: 1210,
+      sharesOutstanding: 7_703_700_000,
+      equityAttributableIdr: 10_615_698_600_000, // BVPS Rp 1,378
+      netIncomeTTMIdr: 1_263_268_133_400, // ROE TTM 11.9% < Ke ~12.55%
+      revenueTTMIdr: 5_450_000_000_000,
+      operatingProfitTTMIdr: 1_650_000_000_000,
+      ebitdaTTMIdr: 1_820_000_000_000,
+      totalAssetsIdr: 21_400_000_000_000,
+      totalDebtIdr: 1_200_000_000_000,
+      cashAndEquivalentsIdr: 3_100_000_000_000,
+      ocfTTMIdr: 1_420_000_000_000,
+      capexTTMIdr: 140_000_000_000,
+      daTTMIdr: 110_000_000_000,
+      roe: 11.9,
+      roeMedian5YPct: 24.5,
+      debtToEquity: 1.0,
+      operatingMargin: 30.2,
+      dividendYieldPct: 4.1,
+      forwardDividendYieldPct: 4.1,
+      beta1Y: 1.12,
+      volatilityAnn: 29.0,
+      carPct: 48.5,
+      nplPct: 3.1,
+      nimPct: 24.0
+    });
+    const btpsEval = evaluateJoeliardiOosFundamental(btpsStock, DEFAULT_GLOBAL_MACRO);
+    const btpsComps = btpsEval.valuationLedger?.components ?? [];
+    const btpsRimVal = btpsComps[2]?.value ?? 0;
+    const btpsHistWeight = btpsComps[1]?.weight ?? 1;
+
+    const adroStock = buildTestProfileStock('ADRO', {
+      ticker: 'ADRO',
+      name: 'Alamtri Resources Indonesia Tbk',
+      sector: 'Energy',
+      lastPrice: 2320,
+      sharesOutstanding: 30_758_665_000,
+      equityAttributableIdr: 98_273_934_675_000, // BVPS Rp 3,195
+      netIncomeTTMIdr: 8_746_380_186_075, // ROE TTM 8.9% < Ke ~12.47%
+      revenueTTMIdr: 32_500_000_000_000,
+      operatingProfitTTMIdr: 11_400_000_000_000,
+      ebitdaTTMIdr: 13_800_000_000_000,
+      totalAssetsIdr: 142_000_000_000_000,
+      totalDebtIdr: 19_500_000_000_000,
+      cashAndEquivalentsIdr: 28_400_000_000_000,
+      ocfTTMIdr: 10_200_000_000_000,
+      capexTTMIdr: 4_800_000_000_000,
+      daTTMIdr: 2_400_000_000_000,
+      roe: 8.9,
+      roeMedian5YPct: 22.4,
+      debtToEquity: 0.20,
+      operatingMargin: 35.1,
+      dividendYieldPct: 5.5,
+      forwardDividendYieldPct: 5.5,
+      beta1Y: 1.09,
+      volatilityAnn: 31.0
+    });
+    const adroEval = evaluateJoeliardiOosFundamental(adroStock, DEFAULT_GLOBAL_MACRO);
+    const adroComps = adroEval.valuationLedger?.components ?? [];
+    const adroRimVal = adroComps[2]?.value ?? 0;
+    const adroHistWeight = adroComps[1]?.weight ?? 1;
+    const adroReportNotes = (adroEval.valuationMethodsComparison ?? [])
+      .map((m) => m.metricBasis)
+      .join(' | ');
+
+    const assertions = [
+      {
+        label: '1. AVIA (Quality Compounder Override): ROE 19.3% > Ke -> Justified PBV > 1.80x tanpa penalti cap siklikal',
+        passed:
+          aviaRow?.isQualityCompounderOverride === true &&
+          (aviaRow?.justifiedPbv ?? 0) >= 1.8,
+        expected: 'Override=true & Justified PBV >= 1.80x',
+        actual: `Override=${aviaRow?.isQualityCompounderOverride} | Justified PBV=${aviaRow?.justifiedPbv}x | Fair Value=Rp ${aviaRow?.intrinsicValueIdr}`
+      },
+      {
+        label: '2. BTPS (ROE TTM 11.9% < Ke ~12.55%, BVPS Rp 1.378): Effective ROE < Ke -> Justified PBV < 1.0x & Multi-Stage RIM < BVPS',
+        passed:
+          (btpsEval.effectiveModelRoePct ?? 99) < (btpsEval.dynamicCostOfEquityPct ?? 12.55) &&
+          (btpsEval.damodaranJustifiedPbv ?? 1.5) < 1.0 &&
+          btpsRimVal < 1378 &&
+          btpsEval.intrinsicValueIdr < 1378,
+        expected: 'Effective ROE < Ke, Justified PBV < 1.0x, RIM < Rp 1.378, Intrinsic < Rp 1.378',
+        actual: `EffROE=${btpsEval.effectiveModelRoePct}% < Ke=${btpsEval.dynamicCostOfEquityPct}% | J-PBV=${btpsEval.damodaranJustifiedPbv}x | RIM=Rp ${btpsRimVal} | Fair=Rp ${btpsEval.intrinsicValueIdr}`
+      },
+      {
+        label: '3. BTPS & ADRO Structural Break Detector: Bobot Hist PBV Band 5Y = 0% (redistribusi ke Matriks Sektor & RIM) + Banner Audit aktif',
+        passed:
+          btpsEval.structuralBreakReport?.isStructuralBreakDetected === true &&
+          btpsHistWeight === 0 &&
+          adroEval.structuralBreakReport?.isStructuralBreakDetected === true &&
+          adroHistWeight === 0 &&
+          Boolean(adroEval.financialAuditReport?.structuralBreakBannerText?.includes('STRUCTURAL REGIME BREAK')),
+        expected: 'isStructuralBreakDetected=true, HistBandWeight=0% pada BTPS & ADRO, Banner STRUCTURAL REGIME BREAK aktif',
+        actual: `BTPS Break=${btpsEval.structuralBreakReport?.isStructuralBreakDetected} (wHist=${Math.round(btpsHistWeight * 100)}%, weights=${btpsRow?.ensembleWeightsLabel}) | ADRO Break=${adroEval.structuralBreakReport?.isStructuralBreakDetected} (wHist=${Math.round(adroHistWeight * 100)}%, weights=${adroRow?.ensembleWeightsLabel})`
+      },
+      {
+        label: '4. ADRO (ROE TTM 8.9% < Ke ~12.47%, BVPS Rp 3.195): Justified PBV < 1.0x (tidak lagi 1.39x / Rp 4.440) & RIM < BVPS',
+        passed:
+          (adroEval.effectiveModelRoePct ?? 99) < (adroEval.dynamicCostOfEquityPct ?? 12.47) &&
+          (adroEval.damodaranJustifiedPbv ?? 1.5) < 1.0 &&
+          adroRimVal < 3195,
+        expected: 'Effective ROE < Ke, Justified PBV < 1.0x, RIM < Rp 3.195',
+        actual: `EffROE=${adroEval.effectiveModelRoePct}% < Ke=${adroEval.dynamicCostOfEquityPct}% | J-PBV=${adroEval.damodaranJustifiedPbv}x | RIM=Rp ${adroRimVal} | Fair=Rp ${adroEval.intrinsicValueIdr}`
+      },
+      {
+        label: '5. Single-Verdict Hierarchy: Sub-modul Router Pure Cyclical bebas label aksi (STRONG BUY/BUY/SELL) & isSingleVerdictHierarchyVerified = true',
+        passed:
+          !/\b(STRONG\s+BUY|STRONG\s+SELL)\b/i.test(adroReportNotes) &&
+          adroEval.financialAuditReport?.isSingleVerdictHierarchyVerified === true,
+        expected: 'Zero sub-module STRONG BUY leak & isSingleVerdictHierarchyVerified = true',
+        actual: `isVerified=${adroEval.financialAuditReport?.isSingleVerdictHierarchyVerified} | Notes="${adroReportNotes.slice(0, 90)}..."`
+      }
+    ];
+
+    results.push({
+      id: 'P1.6_ROE_BELOW_KE_AND_STRUCTURAL_BREAK',
+      priority: 'P0',
+      title: 'P1.6 Audit Integritas ROE < Ke, Detektor Structural Break (0% Hist Band) & Single-Verdict Hierarchy (AVIA, BTPS, ADRO)',
+      scenarioType: 'CLEAN_DATA',
+      passed: assertions.every((a) => a.passed),
+      expectedSummary: 'AVIA (J-PBV > 1.8x), BTPS & ADRO (EffROE < Ke -> J-PBV < 1.0x, RIM < BVPS, Structural Break 0% Hist Band, Zero Sub-Module Buy Leak)',
+      actualSummary: `AVIA J-PBV=${aviaRow?.justifiedPbv}x (Fair Rp ${aviaRow?.intrinsicValueIdr}) | BTPS J-PBV=${btpsEval.damodaranJustifiedPbv}x, RIM=Rp ${btpsRimVal}, Fair=Rp ${btpsEval.intrinsicValueIdr} (${btpsRow?.ensembleWeightsLabel}) | ADRO J-PBV=${adroEval.damodaranJustifiedPbv}x, RIM=Rp ${adroRimVal}, Fair=Rp ${adroEval.intrinsicValueIdr} (${adroRow?.ensembleWeightsLabel})`,
       assertions
     });
   }

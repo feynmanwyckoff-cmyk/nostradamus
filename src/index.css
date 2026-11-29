@@ -198,6 +198,7 @@
 .theme-dark header,
 .theme-dark section,
 .theme-dark table,
+.theme-dark .bg-white,
 .theme-dark .bg-\[\#FFFFFF\],
 .theme-dark .bg-\[\#FFFFFF\]\/95,
 .theme-dark .bg-\[\#FFFFFF\]\/90,
@@ -220,6 +221,73 @@
 .theme-dark .bg-\[\#F3F1EC\]\/70 {
   background-color: #161D2A !important;
   border-color: #263244 !important;
+}
+
+/* Dark Mode Semantic Guardrail & Notification Banners */
+.theme-dark .bg-\[\#F0F9FF\],
+.theme-dark .bg-sky-50 {
+  background-color: rgba(14, 165, 233, 0.14) !important;
+  border-color: rgba(56, 189, 248, 0.45) !important;
+}
+
+.theme-dark .text-\[\#0C4A6E\],
+.theme-dark .text-sky-900,
+.theme-dark .text-sky-950 {
+  color: #BAE6FD !important;
+}
+
+.theme-dark .bg-\[\#FFFBEB\],
+.theme-dark .bg-amber-50 {
+  background-color: rgba(245, 158, 11, 0.14) !important;
+  border-color: rgba(245, 158, 11, 0.45) !important;
+}
+
+.theme-dark .text-\[\#78350F\],
+.theme-dark .text-amber-900,
+.theme-dark .text-amber-950 {
+  color: #FDE68A !important;
+}
+
+.theme-dark .bg-\[\#FFF1F2\],
+.theme-dark .bg-rose-50 {
+  background-color: rgba(225, 29, 72, 0.15) !important;
+  border-color: rgba(244, 63, 94, 0.45) !important;
+}
+
+.theme-dark .text-\[\#881337\],
+.theme-dark .text-rose-900,
+.theme-dark .text-rose-950 {
+  color: #FECDD3 !important;
+}
+
+.theme-dark .bg-\[\#FFF7ED\] {
+  background-color: rgba(234, 88, 12, 0.15) !important;
+  border-color: rgba(249, 115, 22, 0.45) !important;
+}
+
+.theme-dark .text-\[\#7C2D12\] {
+  color: #FED7AA !important;
+}
+
+.theme-dark .bg-\[\#F5F3FF\] {
+  background-color: rgba(139, 92, 246, 0.15) !important;
+  border-color: rgba(167, 139, 250, 0.45) !important;
+}
+
+.theme-dark .text-\[\#4C1D95\] {
+  color: #DDD6FE !important;
+}
+
+.theme-dark .bg-emerald-50,
+.theme-dark .bg-emerald-100 {
+  background-color: rgba(16, 185, 129, 0.15) !important;
+  border-color: rgba(16, 185, 129, 0.45) !important;
+}
+
+.theme-dark .text-emerald-800,
+.theme-dark .text-emerald-900,
+.theme-dark .text-emerald-950 {
+  color: #A7F3D0 !important;
 }
 
 .theme-dark .border-\[\#E4E2DD\],

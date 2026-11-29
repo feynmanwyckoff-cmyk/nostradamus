@@ -1586,6 +1586,39 @@ export function EmitenFundamentalInspectorModal({
     };
   }, [stock?.ticker, isValuationHydrated]);
 
+  // PART A.3: Keep structuredReport 100% synchronized with post-audit joeliardiEval (Single Source of Truth for Score & Verdict)
+  useEffect(() => {
+    if (!activeStock || !joeliardiEval || isAiGenerated) return;
+    const syncedQuestion =
+      userQuestion ||
+      `Apakah ${activeStock.ticker} layak dibeli pada harga Rp ${activeStock.lastPrice.toLocaleString('id-ID')} berdasarkan Nilai Intrinsik Wajar & Fundamental Kualitas Moat?`;
+    const syncedReport = buildDeepAnalyticalConvictionReport({
+      stock: activeStock,
+      joeliardiEval,
+      recentNews,
+      userQuestion: syncedQuestion,
+      regimeStatus,
+      availablePortfolioCashIdr
+    });
+    const parsedSummary = parseDirectSummaryHeaderAndBody(
+      syncedReport.directAnswerSummary || ''
+    );
+    setStructuredReport(syncedReport);
+    setTypedCharCount(parsedSummary.body.length);
+    setVisibleCotCount(syncedReport.chainOfThoughtSteps?.length || 0);
+    setVisibleSectionCount(syncedReport.sections?.length || 0);
+    setIsTypingComplete(true);
+    setAiAnalysisFallbackText(stripRawMarkdownArtifacts(syncedReport.directAnswerSummary));
+  }, [
+    activeStock,
+    joeliardiEval,
+    joeliardiEval?.finalConvictionScore,
+    joeliardiEval?.intrinsicValueIdr,
+    regimeStatus,
+    availablePortfolioCashIdr,
+    isAiGenerated
+  ]);
+
   if (!activeStock) return null;
 
   // Frame 0 Instant Modal Shell: paints immediately (<2ms) on click before Frame 1 valuation hydration runs
@@ -3297,33 +3330,46 @@ export function EmitenFundamentalInspectorModal({
                     ? activeStock.returnYTD
                     : Number((activeStock.return30D * 1.45).toFixed(1));
                 return (
-                  <div className="text-[10.5px] font-bold font-mono tabular-nums flex items-center gap-x-1 whitespace-nowrap overflow-hidden">
-                    <span
-                      className={
-                        activeStock.change1D < 0 ? 'text-[#9E2A2B]' : 'text-[#0D5C46]'
-                      }
-                    >
-                      1D: {activeStock.change1D >= 0 ? '+' : ''}
-                      {activeStock.change1D.toFixed(2)}%
-                    </span>
-                    <span className="text-neutral-400">·</span>
-                    <span
-                      className={
-                        activeStock.return30D < 0 ? 'text-[#9E2A2B]' : 'text-[#0D5C46]'
-                      }
-                    >
-                      30D: {activeStock.return30D >= 0 ? '+' : ''}
-                      {activeStock.return30D.toFixed(1)}%
-                    </span>
-                    <span className="text-neutral-400">·</span>
-                    <span
-                      className={
-                        ytdPct < 0 ? 'text-[#9E2A2B]' : 'text-[#0D5C46]'
-                      }
-                    >
-                      YTD: {ytdPct >= 0 ? '+' : ''}
-                      {ytdPct.toFixed(1)}%
-                    </span>
+                  <div className="grid grid-cols-3 gap-1.5 pt-1 border-t border-[#E4E2DD]/70">
+                    <div className="px-1.5 py-1 rounded-2xs bg-[#FFFFFF] border border-[#E4E2DD]/80 flex flex-col">
+                      <span className="text-[9px] font-bold uppercase tracking-wider text-neutral-500 leading-none">
+                        1D
+                      </span>
+                      <span
+                        className={`text-[11px] xl:text-xs font-mono font-bold tabular-nums whitespace-nowrap mt-0.5 ${
+                          activeStock.change1D < 0 ? 'text-[#9E2A2B]' : 'text-[#0D5C46]'
+                        }`}
+                      >
+                        {activeStock.change1D >= 0 ? '+' : ''}
+                        {activeStock.change1D.toFixed(2)}%
+                      </span>
+                    </div>
+                    <div className="px-1.5 py-1 rounded-2xs bg-[#FFFFFF] border border-[#E4E2DD]/80 flex flex-col">
+                      <span className="text-[9px] font-bold uppercase tracking-wider text-neutral-500 leading-none">
+                        30D
+                      </span>
+                      <span
+                        className={`text-[11px] xl:text-xs font-mono font-bold tabular-nums whitespace-nowrap mt-0.5 ${
+                          activeStock.return30D < 0 ? 'text-[#9E2A2B]' : 'text-[#0D5C46]'
+                        }`}
+                      >
+                        {activeStock.return30D >= 0 ? '+' : ''}
+                        {activeStock.return30D.toFixed(1)}%
+                      </span>
+                    </div>
+                    <div className="px-1.5 py-1 rounded-2xs bg-[#FFFFFF] border border-[#E4E2DD]/80 flex flex-col">
+                      <span className="text-[9px] font-bold uppercase tracking-wider text-neutral-500 leading-none">
+                        YTD
+                      </span>
+                      <span
+                        className={`text-[11px] xl:text-xs font-mono font-bold tabular-nums whitespace-nowrap mt-0.5 ${
+                          ytdPct < 0 ? 'text-[#9E2A2B]' : 'text-[#0D5C46]'
+                        }`}
+                      >
+                        {ytdPct >= 0 ? '+' : ''}
+                        {ytdPct.toFixed(1)}%
+                      </span>
+                    </div>
                   </div>
                 );
               })()}
@@ -3656,12 +3702,11 @@ export function EmitenFundamentalInspectorModal({
               </div>
               <div className="text-[11px] text-neutral-600 font-mono tabular-nums space-y-1">
                 <div className="truncate">
-                  Justified PBV: {Number(joeliardiEval.joeliardiFairPbv).toFixed(2)}x (g{' '}
+                  Justified PBV: <strong className="text-[#111315]">{Number(joeliardiEval.damodaranJustifiedPbv ?? joeliardiEval.joeliardiFairPbv).toFixed(2)}x</strong> (g{' '}
                   {(joeliardiEval.sustainableGrowthRatePct ?? 5.5).toFixed(1)}%)
                 </div>
-                <div className="truncate">
-                  Spot SBN Blended: {(joeliardiEval.sbnBlendedSpotRfPct ?? 6.64).toFixed(2)}% -&gt; Ke{' '}
-                  {(joeliardiEval.dynamicCostOfEquityPct ?? 12.64).toFixed(2)}%
+                <div className="truncate" title={`Effective ROE Model ${(joeliardiEval.effectiveModelRoePct ?? joeliardiEval.trailingRoePct ?? activeStock.roe).toFixed(2)}% | ROE TTM ${(joeliardiEval.trailingRoePct ?? activeStock.roe).toFixed(2)}% | Ke ${(joeliardiEval.dynamicCostOfEquityPct ?? 12.64).toFixed(2)}%`}>
+                  Eff. ROE: <strong className={(joeliardiEval.effectiveModelRoePct ?? joeliardiEval.trailingRoePct ?? activeStock.roe) < (joeliardiEval.dynamicCostOfEquityPct ?? 12.64) ? 'text-[#9E2A2B]' : 'text-[#0D5C46]'}>{(joeliardiEval.effectiveModelRoePct ?? joeliardiEval.trailingRoePct ?? activeStock.roe).toFixed(1)}%</strong> (TTM {(joeliardiEval.trailingRoePct ?? activeStock.roe).toFixed(1)}%) vs Ke {(joeliardiEval.dynamicCostOfEquityPct ?? 12.64).toFixed(2)}%
                 </div>
                 <div className="truncate" title={joeliardiEval.valuationLabel}>
                   State:{' '}
@@ -3794,10 +3839,10 @@ export function EmitenFundamentalInspectorModal({
                 className={`px-3.5 py-2.5 border rounded-xs flex flex-col gap-1.5 text-[11px] font-mono shadow-2xs ${
                   joeliardiEval.financialAuditReport.auditStatus === 'AUTO_REROUTED' ||
                   joeliardiEval.isQualityCompounderOverride
-                    ? 'bg-emerald-50 border-emerald-400 text-emerald-950'
+                    ? 'bg-[#059669]/10 border-[#059669]/50 text-[#111315]'
                     : joeliardiEval.financialAuditReport.auditStatus === 'AUDIT_WARNING'
-                    ? 'bg-amber-50 border-amber-400 text-amber-950'
-                    : 'bg-white border-[#E4E2DD] text-[#111315]'
+                    ? 'bg-[#D97706]/10 border-[#D97706]/50 text-[#111315]'
+                    : 'bg-[#FFFFFF] border-[#E4E2DD] text-[#111315]'
                 }`}
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -3827,7 +3872,7 @@ export function EmitenFundamentalInspectorModal({
                     </span>
                   </div>
                 </div>
-                <div className="text-[10.5px] font-semibold leading-relaxed">
+                <div className="text-[10.5px] font-semibold leading-relaxed text-[#111315]">
                   {joeliardiEval.financialAuditReport.auditSummaryBannerText}
                 </div>
               </div>
@@ -4270,7 +4315,7 @@ export function EmitenFundamentalInspectorModal({
                     className={`px-2.5 py-0.5 text-[10px] font-mono font-extrabold rounded-xs border ${
                       joeliardiEval.tacticalOverlay?.isStatArbValid === false ||
                       joeliardiEval.statArbPeerTicker === 'N/A'
-                        ? 'bg-stone-100 text-stone-700 border-stone-300'
+                        ? 'bg-[#FAF9F6] text-neutral-600 border-[#E4E2DD]'
                         : joeliardiEval.statArbSignal === 'MEAN_REVERSION_BUY'
                         ? 'bg-[#059669]/15 text-[#0D5C46] border-[#059669]/50'
                         : joeliardiEval.statArbSignal === 'PAIR_OVEREXTENDED_TRIM'
@@ -4656,100 +4701,225 @@ export function EmitenFundamentalInspectorModal({
               </div>
             ) : structuredReport ? (
               <div className="space-y-4">
-                {/* 1. Executive Verdict & Direct Analytical Conclusion (With Typing Effect & Zero Question Repetition) */}
-                <div className="p-4 bg-[#FFFFFF] border border-[#D97706]/50 rounded-xs space-y-2.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span
-                        className={`px-2.5 py-0.5 text-[10px] font-mono tabular-nums font-bold uppercase tracking-wider rounded-xs border ${gradeBadgeCls}`}
-                      >
-                        {structuredReport.verdictBadge}
+                {/* PART B.5: 3-BLOCK EXECUTIVE BRIEF ARCHITECTURE FOR HASIL ANALISIS NOSTRADAMUS */}
+                <div className="p-4 sm:p-5 bg-[#FFFFFF] border border-[#D97706]/50 rounded-xs space-y-4">
+                  {/* BLOCK 1: VERDICT SUMMARY BAR (Status Badge + Single Final Score + 1 Short Primary Reason + Allocation Status) */}
+                  {(() => {
+                    const primaryAction =
+                      joeliardiEval.decision?.primaryActionLabel ??
+                      joeliardiEval.primaryExecutionActionLabel ??
+                      'WATCHLIST / HOLD';
+                    const isStandby =
+                      joeliardiEval.decision?.isStandbyAllocation ??
+                      !joeliardiEval.isHighConvictionActionEligible;
+                    const maxCap = Number(
+                      (
+                        joeliardiEval.decision?.maxCapPct ??
+                        joeliardiEval.maxBarbellCapPct ??
+                        joeliardiEval.riskSizingResult?.finalMaxAllocationPct ??
+                        8.5
+                      ).toFixed(2)
+                    );
+                    const shortReason =
+                      joeliardiEval.decision?.holdingFactorsExplanation ||
+                      'Keputusan investasi dijangkarkan pada disiplin Margin of Safety dan kualitas kas.';
+
+                    return (
+                      <div className="p-3.5 bg-[#FAF9F6] border border-[#E4E2DD] rounded-xs space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span
+                              className={`px-2.5 py-1 text-[11px] font-mono tabular-nums font-bold uppercase tracking-wider rounded-xs border ${gradeBadgeCls}`}
+                            >
+                              {finalConvictionGrade} · {primaryAction}
+                            </span>
+                            <span className="px-2.5 py-1 text-[11px] font-mono tabular-nums font-bold rounded-xs bg-[#D97706]/15 text-[#D97706] bb-amber border border-[#D97706]/40">
+                              Conviction Score: {finalConvictionScore}/100
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <span className="px-2.5 py-1 text-[11px] font-mono tabular-nums font-semibold rounded-xs bg-[#FFFFFF] border border-[#E4E2DD] text-[#111315]">
+                              {isStandby
+                                ? `Active: 0% Standby | Proyeksi Plafon: ${maxCap.toFixed(2)}%`
+                                : `Active Allocation: Maks. ${maxCap.toFixed(2)}%`}
+                            </span>
+                          </div>
+                        </div>
+                        <p className="text-[13.5px] sm:text-sm text-[#111315] font-medium leading-snug max-w-[82ch]">
+                          {shortReason}
+                        </p>
+                      </div>
+                    );
+                  })()}
+
+                  {/* BLOCK 2: COMPACT KEY METRICS STRIP (Grid 4 Kotak Ringan dengan tabular-nums) */}
+                  {(() => {
+                    const upsidePct =
+                      joeliardiEval.upsideDownsidePct ??
+                      Number(
+                        (
+                          ((joeliardiEval.intrinsicValueIdr - activeStock.lastPrice) /
+                            Math.max(1, activeStock.lastPrice)) *
+                          100
+                        ).toFixed(1)
+                      );
+                    const effRoe =
+                      joeliardiEval.effectiveModelRoePct ??
+                      joeliardiEval.trailingRoePct ??
+                      activeStock.roe;
+                    const ttmRoe = joeliardiEval.trailingRoePct ?? activeStock.roe;
+                    const kePct = joeliardiEval.dynamicCostOfEquityPct ?? 12.64;
+                    const justPbv = Number(
+                      joeliardiEval.damodaranJustifiedPbv ?? joeliardiEval.joeliardiFairPbv
+                    );
+                    const impliedFairPbv = Number(
+                      joeliardiEval.impliedFairPbvAtIntrinsic ??
+                        joeliardiEval.intrinsicValueIdr / Math.max(1, joeliardiEval.estimatedBvpsIdr)
+                    );
+                    const gjFloorIdr =
+                      joeliardiEval.grahamJoeliardiBenchmarkIdr ??
+                      Math.round(joeliardiEval.intrinsicValueIdr * 0.85);
+
+                    return (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 tabular-nums">
+                        <div className="p-3 bg-[#FAF9F6] border border-[#E4E2DD] rounded-xs flex flex-col justify-between">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-500">
+                            Harga Pasar vs Fair Value
+                          </span>
+                          <div className="text-sm font-mono font-bold text-[#111315] mt-1">
+                            Rp {formatIdrPriceDisplay(activeStock.lastPrice)}{' '}
+                            <span className="text-neutral-400 font-normal">→</span> Rp{' '}
+                            {formatIdrPriceDisplay(joeliardiEval.intrinsicValueIdr)}
+                          </div>
+                          <span
+                            className={`text-[11px] font-mono font-semibold mt-0.5 ${
+                              upsidePct >= 0 ? 'text-[#0D5C46]' : 'text-[#9E2A2B]'
+                            }`}
+                          >
+                            Upside {upsidePct >= 0 ? '+' : ''}
+                            {upsidePct.toFixed(1)}% · MoS{' '}
+                            {joeliardiEval.marginOfSafetyPct >= 0 ? '+' : ''}
+                            {joeliardiEval.marginOfSafetyPct.toFixed(1)}%
+                          </span>
+                        </div>
+
+                        <div className="p-3 bg-[#FAF9F6] border border-[#E4E2DD] rounded-xs flex flex-col justify-between">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-500">
+                            Implied vs Justified PBV
+                          </span>
+                          <div className="text-sm font-mono font-bold text-[#111315] mt-1">
+                            {joeliardiEval.impliedPbv.toFixed(2)}x{' '}
+                            <span className="text-neutral-400 font-normal">vs</span>{' '}
+                            <span
+                              className={
+                                effRoe < kePct ? 'text-[#9E2A2B]' : 'text-[#0D5C46]'
+                              }
+                            >
+                              {justPbv.toFixed(2)}x
+                            </span>
+                          </div>
+                          <span className="text-[11px] font-mono text-neutral-500 mt-0.5">
+                            Implied Fair PBV: {impliedFairPbv.toFixed(2)}x · PER{' '}
+                            {joeliardiEval.impliedPer.toFixed(1)}x
+                          </span>
+                        </div>
+
+                        <div className="p-3 bg-[#FAF9F6] border border-[#E4E2DD] rounded-xs flex flex-col justify-between">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-500">
+                            Effective ROE (Model) vs Ke
+                          </span>
+                          <div className="text-sm font-mono font-bold text-[#111315] mt-1">
+                            <span
+                              className={
+                                effRoe < kePct ? 'text-[#9E2A2B]' : 'text-[#0D5C46]'
+                              }
+                            >
+                              {effRoe.toFixed(1)}%
+                            </span>{' '}
+                            <span className="text-neutral-400 font-normal">vs Ke</span>{' '}
+                            {kePct.toFixed(2)}%
+                          </div>
+                          <span className="text-[11px] font-mono text-neutral-500 mt-0.5">
+                            ROE TTM: {ttmRoe.toFixed(1)}% · Spread{' '}
+                            {effRoe - kePct >= 0 ? '+' : ''}
+                            {(effRoe - kePct).toFixed(1)}%
+                          </span>
+                        </div>
+
+                        <div className="p-3 bg-[#FAF9F6] border border-[#E4E2DD] rounded-xs flex flex-col justify-between">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-500">
+                            Graham-Joeliardi Floor
+                          </span>
+                          <div className="text-sm font-mono font-bold text-[#0D5C46] mt-1">
+                            Rp {formatIdrPriceDisplay(gjFloorIdr)}
+                          </div>
+                          <span className="text-[11px] font-mono text-neutral-500 mt-0.5">
+                            {joeliardiEval.isMoatHaircutApplied
+                              ? 'Weak Moat Haircut -25%'
+                              : 'Moat Floor Terverifikasi (0% Haircut)'}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })()}
+
+                  {/* BLOCK 3: RINGKASAN NARATIF RINGKAS (Maksimal 3–4 Poin Bullet + Baris Monospace Terpisah untuk Rumus Bobot) */}
+                  <div className="pt-2 border-t border-[#E4E2DD] space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-[#D97706] bb-amber">
+                        {parsedDirectSummary.header} — Ringkasan Eksekutif Komite
                       </span>
-                      <span className="text-xs font-bold text-[#111315]">
-                        {structuredReport.verdictTitle.replace(/^Strong\s+Buy\s*[:—-]\s*/i, '')}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-2">
                       {!isTypingComplete && (
                         <button
                           type="button"
                           onClick={handleSkipTypingAnimation}
                           className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-bold text-[#0284C7] bb-cyan bg-[#FAF9F6] border border-[#E4E2DD] hover:border-[#0284C7] rounded-xs cursor-pointer"
-                          title="Tampilkan seluruh hasil analisis sekaligus"
                         >
                           <FastForward className="w-3 h-3" />
                           <span>Tampilkan Langsung</span>
                         </button>
                       )}
-                      <span className="text-xs font-mono tabular-nums font-bold text-[#D97706] bb-amber">
-                        AI Conviction Score: {finalConvictionScore}/100
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Boxed Bold Header for "Hasil Analisis Komite Investasi" + New-Line Justified Narrative with Bold Metrics */}
-                  <div className="pt-1.5 space-y-2.5">
-                    <div>
-                      <span className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xs bg-[#D97706]/15 border-2 border-[#D97706]/60 text-[#D97706] bb-amber text-xs sm:text-sm font-extrabold uppercase tracking-wider shadow-2xs">
-                        <span className="w-2 h-2 rounded-xs bg-[#D97706] shrink-0" />
-                        <span>{parsedDirectSummary.header}</span>
-                      </span>
                     </div>
 
-                    <p className="text-xs sm:text-[13px] text-neutral-700 leading-relaxed text-justify">
-                      {renderHighlightedFinancialNarrative(
-                        displayedDirectBody,
-                        activeStock.ticker
-                      )}
-                      {!isTypingComplete && (
-                        <span className="inline-block ml-1 text-[#D97706] animate-pulse font-mono font-bold">
-                          ▍
+                    <ul className="space-y-2 text-[13.5px] sm:text-sm text-neutral-700 leading-relaxed max-w-[78ch]">
+                      {(structuredReport.chainOfThoughtSteps &&
+                      structuredReport.chainOfThoughtSteps.length > 0
+                        ? structuredReport.chainOfThoughtSteps.slice(0, 4)
+                        : [displayedDirectBody]
+                      ).map((bullet, bIdx) => {
+                        const parsedStep = parseTitledCardStep(bullet, bIdx);
+                        return (
+                          <li key={bIdx} className="flex items-start gap-2.5">
+                            <span className="w-1.5 h-1.5 rounded-full bg-[#D97706] shrink-0 mt-2" />
+                            <div className="leading-relaxed">
+                              {parsedStep.header && (
+                                <span className="font-semibold text-[#111315] mr-1.5">
+                                  {parsedStep.header.replace(/^\d+\.\s*/, '')}
+                                </span>
+                              )}
+                              <span>{parsedStep.body}</span>
+                              {parsedStep.conclusion && (
+                                <span className="font-semibold text-[#111315] ml-1">
+                                  — {parsedStep.conclusion}
+                                </span>
+                              )}
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+
+                    {(joeliardiEval.valuationLedger?.formulaAudit ||
+                      joeliardiEval.ensembleFormulaAudit) && (
+                      <div className="pt-2 mt-2 border-t border-[#E4E2DD]/70 text-xs text-neutral-500 font-mono tabular-nums flex flex-wrap items-center justify-between gap-2">
+                        <span>Formula Ensemble 3-Kaki:</span>
+                        <span className="text-[#111315] font-medium">
+                          {joeliardiEval.valuationLedger?.formulaAudit ||
+                            joeliardiEval.ensembleFormulaAudit}
                         </span>
-                      )}
-                    </p>
-                  </div>
-
-                  {/* Chain of Thought Reasoning Steps (Revealed Progressively with Bold Title + Newline Discussion) */}
-                  {structuredReport.chainOfThoughtSteps &&
-                    structuredReport.chainOfThoughtSteps.length > 0 &&
-                    visibleCotCount > 0 && (
-                      <div className="pt-3 mt-2.5 border-t border-[#E4E2DD] space-y-2">
-                        <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-neutral-500">
-                          <Layers className="w-3.5 h-3.5 text-[#D97706]" />
-                          <span>Alur Penalaran Kuantitatif-Fundamental (Chain-of-Thought):</span>
-                        </div>
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-                          {structuredReport.chainOfThoughtSteps
-                            .slice(0, visibleCotCount)
-                            .map((step, idx) => {
-                              const parsedStep = parseTitledCardStep(step, idx);
-                              return (
-                                <div
-                                  key={idx}
-                                  className="p-3 bg-[#FAF9F6] border border-[#E4E2DD] rounded-xs flex flex-col justify-between"
-                                >
-                                  {parsedStep.header && (
-                                    <div className="text-xs font-extrabold text-[#111315] pb-1.5 mb-2 border-b border-[#E4E2DD]/80 tracking-tight">
-                                      {parsedStep.header}
-                                    </div>
-                                  )}
-                                  <div className="text-[11px] font-mono tabular-nums text-neutral-700 leading-relaxed text-justify">
-                                    {renderHighlightedFinancialNarrative(
-                                      parsedStep.body,
-                                      activeStock.ticker
-                                    )}
-                                    {parsedStep.conclusion && (
-                                      <span className="font-bold text-[#D97706] bb-amber block mt-1.5">
-                                        → {parsedStep.conclusion}
-                                      </span>
-                                    )}
-                                  </div>
-                                </div>
-                              );
-                            })}
-                        </div>
                       </div>
                     )}
+                  </div>
                 </div>
 
                 {/* 2. 2x2 Grid of Deep Analytical Pillar Cards (Revealed Progressively) */}
