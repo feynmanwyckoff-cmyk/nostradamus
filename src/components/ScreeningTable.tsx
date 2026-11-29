@@ -1526,11 +1526,11 @@ export function ScreeningTable({
           </div>
         </div>
 
-        <div className="table-scroll-container min-h-[260px] max-h-[580px] overflow-y-auto overflow-x-auto xl:overflow-x-visible">
+        <div className="table-scroll-container min-h-[260px] max-h-[620px] overflow-y-auto overflow-x-auto">
           <table className="w-full table-auto text-left border-collapse tabular-nums">
             <thead className="sticky top-0 z-20 bg-[#FAF9F6] shadow-xs">
               <tr className="border-b border-[#E4E2DD] bg-[#FAF9F6] text-[11px] font-bold text-neutral-500 select-none">
-                <th className="py-2.5 px-1.5 w-8 text-center align-middle">
+                <th className="py-2.5 px-1 w-7 text-center align-middle">
                   <button
                     type="button"
                     onClick={handleToggleSelectVisibleSample}
@@ -1544,8 +1544,8 @@ export function ScreeningTable({
                     )}
                   </button>
                 </th>
-                <th className="py-2.5 px-2 w-[76px] align-middle">Ticker</th>
-                <th className="py-2.5 px-2 max-w-[235px] xl:max-w-[265px] align-middle">
+                <th className="py-2.5 px-1.5 w-[72px] align-middle">Ticker</th>
+                <th className="py-2.5 px-2 min-w-[210px] max-w-[280px] xl:max-w-[340px] align-middle">
                   <MetricTooltip
                     label="Emiten & Sektor (σ · β · GP/A · ROE)"
                     title="Profil Risiko, Gross Profitability (GP/A Novy-Marx) & Dividen Emiten"
@@ -1555,13 +1555,13 @@ export function ScreeningTable({
                 </th>
                 <th
                   onClick={() => handleSort('lastPrice')}
-                  className="py-2.5 px-2 text-right align-middle cursor-pointer hover:text-[#D97706] whitespace-nowrap"
+                  className="py-2.5 px-2 w-[138px] text-right align-middle cursor-pointer hover:text-[#D97706] whitespace-nowrap"
                 >
                   Last Px &amp; Return {renderSortIcon('lastPrice')}
                 </th>
                 <th
                   onClick={() => handleSort('dmuLowVolScore')}
-                  className="py-2.5 px-1.5 w-11 xl:w-12 text-center align-middle cursor-pointer hover:text-[#D97706] whitespace-nowrap"
+                  className="py-2.5 px-1 w-11 text-center align-middle cursor-pointer hover:text-[#D97706] whitespace-nowrap"
                 >
                   <MetricTooltip
                     label="Low-Vol"
@@ -1574,7 +1574,7 @@ export function ScreeningTable({
                 </th>
                 <th
                   onClick={() => handleSort('dmuMomScore')}
-                  className="py-2.5 px-1.5 w-11 xl:w-12 text-center align-middle cursor-pointer hover:text-[#D97706] whitespace-nowrap"
+                  className="py-2.5 px-1 w-11 text-center align-middle cursor-pointer hover:text-[#D97706] whitespace-nowrap"
                 >
                   <MetricTooltip
                     label="Mom Live"
@@ -1587,7 +1587,7 @@ export function ScreeningTable({
                 </th>
                 <th
                   onClick={() => handleSort('dmuValueScore')}
-                  className="py-2.5 px-1.5 w-11 xl:w-12 text-center align-middle cursor-pointer hover:text-[#D97706] whitespace-nowrap"
+                  className="py-2.5 px-1 w-11 text-center align-middle cursor-pointer hover:text-[#D97706] whitespace-nowrap"
                 >
                   <MetricTooltip
                     label="Value"
@@ -1600,7 +1600,7 @@ export function ScreeningTable({
                 </th>
                 <th
                   onClick={() => handleSort('dmuSizeScore')}
-                  className="py-2.5 px-1.5 w-11 xl:w-12 text-center align-middle cursor-pointer hover:text-[#D97706] whitespace-nowrap"
+                  className="py-2.5 px-1 w-11 text-center align-middle cursor-pointer hover:text-[#D97706] whitespace-nowrap"
                 >
                   <MetricTooltip
                     label="Size/Liq"
@@ -1624,7 +1624,7 @@ export function ScreeningTable({
                   />
                   {renderSortIcon('dmuCompositeScore')}
                 </th>
-                <th className="py-2.5 px-1.5 w-[84px] text-center align-middle whitespace-nowrap">
+                <th className="py-2.5 px-1.5 w-[86px] text-center align-middle whitespace-nowrap">
                   <MetricTooltip
                     label={`Buffer ${rebalanceBufferPct}%`}
                     title="Zona Rekomendasi Rebalancing Buffer"
@@ -1632,15 +1632,12 @@ export function ScreeningTable({
                     align="right"
                   />
                 </th>
-                <th className="py-2.5 px-2 text-center align-middle w-[108px] whitespace-nowrap">
-                  Aksi
-                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E4E2DD] text-xs">
               {visibleStocks.length === 0 ? (
                 <tr>
-                  <td colSpan={11} className="py-10 text-center text-neutral-500 text-xs">
+                  <td colSpan={10} className="py-10 text-center text-neutral-500 text-xs">
                     Tidak ada saham yang sesuai dengan filter pencarian.
                   </td>
                 </tr>
@@ -1662,7 +1659,7 @@ export function ScreeningTable({
                         !isStockLiquid || stock.isHscFlagged ? 'opacity-80' : ''
                       } ${isSelectedForCompare ? 'bg-[#FAF9F6]/90' : ''}`}
                     >
-                      <td className="py-2.5 px-1.5 text-center">
+                      <td className="py-2.5 px-1 text-center align-middle">
                         <button
                           type="button"
                           onClick={() => handleToggleCompareTicker(stock.ticker)}
@@ -1677,7 +1674,7 @@ export function ScreeningTable({
                         </button>
                       </td>
 
-                      <td className="py-2.5 px-2 font-bold text-[#D97706] bb-amber whitespace-nowrap">
+                      <td className="py-2.5 px-1.5 font-bold text-[#D97706] bb-amber whitespace-nowrap align-middle">
                         <div className="flex flex-wrap items-center gap-1">
                           <span>{stock.ticker}</span>
                           {stock.hscSource === 'KSEI_OFFICIAL' && stock.kseiHscConcentrationPct ? (
@@ -1723,96 +1720,106 @@ export function ScreeningTable({
                         </span>
                       </td>
 
-                      {/* Emiten, Sector, Compact Badges & Dedicated Wrapped Line for σ · β · GP/A · ROE */}
-                      <td className="py-2.5 px-2 max-w-[235px] xl:max-w-[265px]">
-                        <div className="flex flex-wrap items-center gap-1">
-                          <span className="font-bold text-[#111315] text-xs leading-snug break-words">
-                            {stock.name}
-                          </span>
-                          {stock.isCatalystActive && (
-                            <span
-                              title={
-                                stock.catalystBadgeLabel ||
-                                'Katalis Aktif (Momentum Laba Kuartalan >20% YoY / Buyback Aktif) — Angka historis terdiskon, dievaluasi dengan Forward ROE'
-                              }
-                              className="inline-flex items-center px-1.5 py-0.5 text-[9.5px] font-mono font-extrabold text-[#FFFFFF] bg-[#0D5C46] border border-[#059669] rounded-xs whitespace-nowrap"
-                            >
-                              {stock.catalystBadgeLabel || 'CATALYST'}
-                            </span>
-                          )}
-                          {divYield > 0 && (
-                            <span
-                              title={
-                                (stock.dynamicBuybackYieldPct ?? 0) > 0
-                                  ? `Total Shareholder Yield (TSY): ${(divYield + (stock.dynamicBuybackYieldPct ?? 0)).toFixed(2)}% (Dividen ${divYield.toFixed(2)}% + Buyback ${(stock.dynamicBuybackYieldPct ?? 0).toFixed(2)}%)`
-                                  : `Emiten Pembagi Dividen Tunai (Annual TTM Yield Yahoo Finance: ${divYield.toFixed(2)}%/thn)`
-                              }
-                              className="inline-flex items-center px-1.5 py-0.5 text-[10px] font-bold text-[#0D5C46] bg-[#059669]/10 border border-[#059669]/35 rounded-xs whitespace-nowrap"
-                            >
-                              {(stock.dynamicBuybackYieldPct ?? 0) > 0
-                                ? `TSY ${(divYield + (stock.dynamicBuybackYieldPct ?? 0)).toFixed(1)}%`
-                                : `DIV ${divYield.toFixed(1)}%`}
-                            </span>
-                          )}
-                          {accrualPen > 0.3 && (
-                            <span
-                              title={`Penalti Akrual Anti-Junk Kontekstual (${
-                                stock.effectiveModule === 'Capex_Aggressor'
-                                  ? 'Rule B Capex Aggressor ≤ 0,50x'
-                                  : `Rule A ${stock.effectiveModule || 'Strict'} ≤ 0,80x`
-                              }): -${accrualPen.toFixed(2)} poin pada Skor Kualitas karena rasio OCF/NI (${(stock.ocfToNetIncomeRatio ?? 0.7).toFixed(2)}x) di bawah ambang sehat >${(stock.ocfHealthyThreshold ?? 0.8).toFixed(2)}x`}
-                              className="inline-flex items-center px-1.5 py-0.5 text-[10px] font-bold text-[#D97706] bg-[#F59E0B]/10 border border-[#F59E0B]/35 rounded-xs whitespace-nowrap"
-                            >
-                              QMJ -{accrualPen.toFixed(1)}
-                            </span>
-                          )}
-                          {stock.hscSource === 'KSEI_OFFICIAL' && stock.kseiHscConcentrationPct && (
-                            <span
-                              title={`${stock.hscReason || ''} ${
-                                stock.kseiHscFootnote && stock.kseiHscFootnote !== 'NONE'
-                                  ? '· ' + formatKseiFootnoteFullDescription(stock.kseiHscFootnote)
-                                  : ''
-                              }`}
-                              className={`inline-flex items-center px-1.5 py-0.5 text-[10px] font-bold rounded-xs whitespace-nowrap border ${
-                                stock.hscTier === 'KSEI_DIVIDEND_PENALTY'
-                                  ? 'text-[#B45309] bg-[#F59E0B]/10 border-[#F59E0B]/40'
-                                  : 'text-[#9E2A2B] bg-[#E11D48]/10 border-[#E11D48]/35'
-                              }`}
-                            >
-                              KSEI {stock.kseiHscConcentrationPct.toFixed(1).replace('.', ',')}%
-                              {stock.hscTier === 'KSEI_DIVIDEND_PENALTY' ? ' · Penalti' : ' · BLOKIR'}
-                            </span>
-                          )}
-                          {stock.hscTier === 'EARLY_WARNING_SUSPECT' && (
-                            <span
-                              title={
-                                stock.hscReason ||
-                                'Suspect HSC / Early Warning Quant (Pra-Rilis BEI)'
-                              }
-                              className="inline-flex items-center px-1.5 py-0.5 text-[10px] font-bold text-[#9E2A2B] bg-[#E11D48]/10 border border-[#E11D48]/35 rounded-xs whitespace-nowrap"
-                            >
-                              SUSPECT HSC
-                            </span>
-                          )}
-                          {stock.isHscFlagged &&
-                            stock.hscSource !== 'KSEI_OFFICIAL' &&
-                            stock.hscTier !== 'EARLY_WARNING_SUSPECT' && (
+                      {/* Emiten, Sector, Wrapped Badges, σ · β · GP/A · ROE & Inline Action Buttons Below */}
+                      <td className="py-2.5 px-2 min-w-[210px] max-w-[280px] xl:max-w-[340px] overflow-hidden align-middle">
+                        <div className="font-bold text-[#111315] text-xs leading-snug break-words">
+                          {stock.name}
+                        </div>
+
+                        {(stock.isCatalystActive ||
+                          divYield > 0 ||
+                          accrualPen > 0.3 ||
+                          (stock.hscSource === 'KSEI_OFFICIAL' && stock.kseiHscConcentrationPct) ||
+                          stock.hscTier === 'EARLY_WARNING_SUSPECT' ||
+                          stock.isHscFlagged ||
+                          !isStockLiquid) && (
+                          <div className="mt-1 flex flex-wrap items-center gap-1 max-w-full">
+                            {stock.isCatalystActive && (
                               <span
-                                title={stock.hscReason || 'Indikasi HSC Manual'}
-                                className="inline-flex items-center px-1.5 py-0.5 text-[10px] font-bold text-[#9E2A2B] bg-[#E11D48]/10 border border-[#E11D48]/35 rounded-xs whitespace-nowrap"
+                                title={
+                                  stock.catalystBadgeLabel ||
+                                  'Katalis Aktif (Momentum Laba Kuartalan >20% YoY / Buyback Aktif) — Angka historis terdiskon, dievaluasi dengan Forward ROE'
+                                }
+                                className="inline-block px-1.5 py-0.5 text-[9px] font-mono font-extrabold text-[#FFFFFF] bg-[#0D5C46] border border-[#059669] rounded-xs whitespace-normal break-words leading-tight max-w-full"
                               >
-                                MANUAL HSC
+                                {stock.catalystBadgeLabel || 'CATALYST'}
                               </span>
                             )}
-                          {!isStockLiquid && (
-                            <span
-                              title="Saham Tidak Likuid / Stagnan / Gocap / Tidak Aktif di Yahoo Finance — Diblokir dari Keranjang 1 & 2"
-                              className="inline-flex items-center px-1.5 py-0.5 text-[10px] font-bold text-[#9E2A2B] bg-[#E11D48]/10 border border-[#E11D48]/35 rounded-xs whitespace-nowrap"
-                            >
-                              ILLIQUID
-                            </span>
-                          )}
-                        </div>
+                            {divYield > 0 && (
+                              <span
+                                title={
+                                  (stock.dynamicBuybackYieldPct ?? 0) > 0
+                                    ? `Total Shareholder Yield (TSY): ${(divYield + (stock.dynamicBuybackYieldPct ?? 0)).toFixed(2)}% (Dividen ${divYield.toFixed(2)}% + Buyback ${(stock.dynamicBuybackYieldPct ?? 0).toFixed(2)}%)`
+                                    : `Emiten Pembagi Dividen Tunai (Annual TTM Yield Yahoo Finance: ${divYield.toFixed(2)}%/thn)`
+                                }
+                                className="inline-flex items-center px-1.5 py-0.5 text-[9.5px] font-bold text-[#0D5C46] bg-[#059669]/10 border border-[#059669]/35 rounded-xs whitespace-nowrap"
+                              >
+                                {(stock.dynamicBuybackYieldPct ?? 0) > 0
+                                  ? `TSY ${(divYield + (stock.dynamicBuybackYieldPct ?? 0)).toFixed(1)}%`
+                                  : `DIV ${divYield.toFixed(1)}%`}
+                              </span>
+                            )}
+                            {accrualPen > 0.3 && (
+                              <span
+                                title={`Penalti Akrual Anti-Junk Kontekstual (${
+                                  stock.effectiveModule === 'Capex_Aggressor'
+                                    ? 'Rule B Capex Aggressor ≤ 0,50x'
+                                    : `Rule A ${stock.effectiveModule || 'Strict'} ≤ 0,80x`
+                                }): -${accrualPen.toFixed(2)} poin pada Skor Kualitas karena rasio OCF/NI (${(stock.ocfToNetIncomeRatio ?? 0.7).toFixed(2)}x) di bawah ambang sehat >${(stock.ocfHealthyThreshold ?? 0.8).toFixed(2)}x`}
+                                className="inline-flex items-center px-1.5 py-0.5 text-[9.5px] font-bold text-[#D97706] bg-[#F59E0B]/10 border border-[#F59E0B]/35 rounded-xs whitespace-nowrap"
+                              >
+                                QMJ -{accrualPen.toFixed(1)}
+                              </span>
+                            )}
+                            {stock.hscSource === 'KSEI_OFFICIAL' && stock.kseiHscConcentrationPct && (
+                              <span
+                                title={`${stock.hscReason || ''} ${
+                                  stock.kseiHscFootnote && stock.kseiHscFootnote !== 'NONE'
+                                    ? '· ' + formatKseiFootnoteFullDescription(stock.kseiHscFootnote)
+                                    : ''
+                                }`}
+                                className={`inline-flex items-center px-1.5 py-0.5 text-[9.5px] font-bold rounded-xs whitespace-nowrap border ${
+                                  stock.hscTier === 'KSEI_DIVIDEND_PENALTY'
+                                    ? 'text-[#B45309] bg-[#F59E0B]/10 border-[#F59E0B]/40'
+                                    : 'text-[#9E2A2B] bg-[#E11D48]/10 border-[#E11D48]/35'
+                                }`}
+                              >
+                                KSEI {stock.kseiHscConcentrationPct.toFixed(1).replace('.', ',')}%
+                                {stock.hscTier === 'KSEI_DIVIDEND_PENALTY' ? ' · Penalti' : ' · BLOKIR'}
+                              </span>
+                            )}
+                            {stock.hscTier === 'EARLY_WARNING_SUSPECT' && (
+                              <span
+                                title={
+                                  stock.hscReason ||
+                                  'Suspect HSC / Early Warning Quant (Pra-Rilis BEI)'
+                                }
+                                className="inline-flex items-center px-1.5 py-0.5 text-[9.5px] font-bold text-[#9E2A2B] bg-[#E11D48]/10 border border-[#E11D48]/35 rounded-xs whitespace-nowrap"
+                              >
+                                SUSPECT HSC
+                              </span>
+                            )}
+                            {stock.isHscFlagged &&
+                              stock.hscSource !== 'KSEI_OFFICIAL' &&
+                              stock.hscTier !== 'EARLY_WARNING_SUSPECT' && (
+                                <span
+                                  title={stock.hscReason || 'Indikasi HSC Manual'}
+                                  className="inline-flex items-center px-1.5 py-0.5 text-[9.5px] font-bold text-[#9E2A2B] bg-[#E11D48]/10 border border-[#E11D48]/35 rounded-xs whitespace-nowrap"
+                                >
+                                  MANUAL HSC
+                                </span>
+                              )}
+                            {!isStockLiquid && (
+                              <span
+                                title="Saham Tidak Likuid / Stagnan / Gocap / Tidak Aktif di Yahoo Finance — Diblokir dari Keranjang 1 & 2"
+                                className="inline-flex items-center px-1.5 py-0.5 text-[9.5px] font-bold text-[#9E2A2B] bg-[#E11D48]/10 border border-[#E11D48]/35 rounded-xs whitespace-nowrap"
+                              >
+                                ILLIQUID
+                              </span>
+                            )}
+                          </div>
+                        )}
+
                         <div className="text-[11px] text-[#0284C7] bb-cyan font-semibold mt-0.5 truncate">
                           {stock.sector}
                         </div>
@@ -1833,10 +1840,59 @@ export function ScreeningTable({
                             <span>ROE {stock.roe.toFixed(1)}%</span>
                           )}
                         </div>
+
+                        {/* Action Buttons Relocated Under Emiten Details */}
+                        <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onInspectTicker
+                                ? onInspectTicker(stock.ticker)
+                                : setInspectedTicker(stock.ticker)
+                            }
+                            title={`Inspect Fundamental Kualitas Moat & OOS + Analisis AI & Berita Terkini ${stock.ticker}`}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-bold bg-[#D97706]/10 hover:bg-[#D97706] text-[#D97706] hover:text-white border border-[#D97706]/40 rounded-xs transition-colors cursor-pointer"
+                          >
+                            <Scale className="w-2.5 h-2.5" />
+                            <span>Inspect</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleToggleHscLocalAndParent(
+                                stock.ticker,
+                                Boolean(stock.isHscFlagged)
+                              )
+                            }
+                            title={
+                              stock.isHscFlagged
+                                ? `Lepas label HSC pada ${stock.ticker}`
+                                : `Tandai ${stock.ticker} sebagai saham HSC (Blokir ke Rotate Out)`
+                            }
+                            className={`inline-flex items-center gap-1 px-1.5 py-0.5 text-[9.5px] font-semibold rounded-xs border transition-colors cursor-pointer ${
+                              stock.isHscFlagged
+                                ? 'bg-[#E11D48] text-white border-[#E11D48]'
+                                : 'bg-[#FAF9F6] text-neutral-500 border-[#E4E2DD] hover:text-[#9E2A2B] hover:border-[#E11D48]'
+                            }`}
+                          >
+                            <ShieldAlert className="w-2.5 h-2.5" />
+                            <span>HSC</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => onRemoveStock(stock.ticker)}
+                            title={`Hapus ${stock.ticker} dari tabel`}
+                            className="inline-flex items-center justify-center p-1 rounded-xs border border-[#E4E2DD] bg-[#FAF9F6] text-neutral-400 hover:text-[#9E2A2B] hover:border-[#E11D48]/50 transition-colors cursor-pointer"
+                          >
+                            <Trash2 className="w-2.5 h-2.5" />
+                          </button>
+                        </div>
                       </td>
 
                       {/* Last Px, Previous Close, Clickable On-Demand Sync Icon & Independent 1D vs 30D Colors (2 Decimals) */}
-                      <td className="py-2.5 px-2 text-right whitespace-nowrap">
+                      <td className="py-2.5 px-2 w-[138px] text-right whitespace-nowrap align-middle">
                         {stock.lastPrice > 0 ? (
                           <>
                             <div className="flex items-center justify-end gap-1.5">
@@ -1915,23 +1971,23 @@ export function ScreeningTable({
                       </td>
 
                       {/* Center-Aligned Compact Indicator Score Values */}
-                      <td className="py-2.5 px-1.5 w-11 xl:w-12 text-center whitespace-nowrap font-semibold text-[#111315] tabular-nums">
+                      <td className="py-2.5 px-1 w-11 text-center whitespace-nowrap font-semibold text-[#111315] tabular-nums align-middle">
                         {stock.dmuLowVolScore.toFixed(1)}
                       </td>
 
-                      <td className="py-2.5 px-1.5 w-11 xl:w-12 text-center whitespace-nowrap font-semibold text-[#111315] tabular-nums">
+                      <td className="py-2.5 px-1 w-11 text-center whitespace-nowrap font-semibold text-[#111315] tabular-nums align-middle">
                         {stock.dmuMomScore.toFixed(1)}
                       </td>
 
-                      <td className="py-2.5 px-1.5 w-11 xl:w-12 text-center whitespace-nowrap font-semibold text-[#111315] tabular-nums">
+                      <td className="py-2.5 px-1 w-11 text-center whitespace-nowrap font-semibold text-[#111315] tabular-nums align-middle">
                         {stock.dmuValueScore.toFixed(1)}
                       </td>
 
-                      <td className="py-2.5 px-1.5 w-11 xl:w-12 text-center whitespace-nowrap font-semibold text-[#111315] tabular-nums">
+                      <td className="py-2.5 px-1 w-11 text-center whitespace-nowrap font-semibold text-[#111315] tabular-nums align-middle">
                         {stock.dmuSizeScore.toFixed(1)}
                       </td>
 
-                      <td className="py-2.5 px-1.5 w-14 text-center bg-[#FAF9F6] whitespace-nowrap tabular-nums">
+                      <td className="py-2.5 px-1.5 w-14 text-center bg-[#FAF9F6] whitespace-nowrap tabular-nums align-middle">
                         <span
                           className={`text-sm font-bold ${
                             stock.dmuCompositeScore >= 7.2
@@ -1946,57 +2002,8 @@ export function ScreeningTable({
                         <span className="text-[9.5px] text-neutral-400">/10</span>
                       </td>
 
-                      <td className="py-2.5 px-1.5 w-[84px] text-center text-[10.5px] whitespace-nowrap">
+                      <td className="py-2.5 px-1.5 w-[86px] text-center text-[10.5px] whitespace-nowrap align-middle">
                         <span className={zoneMeta.color}>{zoneMeta.text}</span>
-                      </td>
-
-                      <td className="py-2.5 px-2 w-[108px] text-center whitespace-nowrap">
-                        <div className="inline-flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              onInspectTicker
-                                ? onInspectTicker(stock.ticker)
-                                : setInspectedTicker(stock.ticker)
-                            }
-                            title={`Inspect Fundamental Kualitas Moat & OOS + Analisis AI & Berita Terkini ${stock.ticker}`}
-                            className="inline-flex items-center gap-1 px-1.5 py-1 text-[10px] font-bold bg-[#D97706]/10 hover:bg-[#D97706] text-[#D97706] hover:text-white border border-[#D97706]/40 rounded-xs transition-colors cursor-pointer"
-                          >
-                            <Scale className="w-3 h-3" />
-                            <span>Inspect</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() =>
-                              handleToggleHscLocalAndParent(
-                                stock.ticker,
-                                Boolean(stock.isHscFlagged)
-                              )
-                            }
-                            title={
-                              stock.isHscFlagged
-                                ? `Lepas label HSC pada ${stock.ticker}`
-                                : `Tandai ${stock.ticker} sebagai saham HSC (Blokir ke Rotate Out)`
-                            }
-                            className={`p-1 rounded-xs border transition-colors cursor-pointer ${
-                              stock.isHscFlagged
-                                ? 'bg-[#E11D48] text-white border-[#E11D48]'
-                                : 'bg-[#FAF9F6] text-neutral-500 border-[#E4E2DD] hover:text-[#9E2A2B] hover:border-[#E11D48]'
-                            }`}
-                          >
-                            <ShieldAlert className="w-3 h-3" />
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => onRemoveStock(stock.ticker)}
-                            title={`Hapus ${stock.ticker} dari tabel`}
-                            className="p-1 rounded-xs border border-[#E4E2DD] bg-[#FAF9F6] text-neutral-400 hover:text-[#9E2A2B] hover:border-[#E11D48]/50 transition-colors cursor-pointer"
-                          >
-                            <Trash2 className="w-3 h-3" />
-                          </button>
-                        </div>
                       </td>
                     </tr>
                   );
