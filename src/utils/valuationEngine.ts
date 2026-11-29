@@ -118,67 +118,8 @@ export const CALIBRATED_CYCLICAL_10Y_PBV_STATS: Record<
   INTP: { meanPbv10Y: 1.55, stdDevPbv10Y: 0.40, normalizedMidCycleRoePct: 11.2 }
 };
 
-const KBMI4_AND_CONSUMER_MONOPOLY_TICKERS = new Set([
-  'BBCA',
-  'BBRI',
-  'BMRI',
-  'BBNI',
-  'ICBP',
-  'INDF',
-  'MYOR',
-  'AMRT',
-  'CMRY',
-  'UNVR',
-  'SIDO',
-  'KLBF',
-  'GGRM',
-  'HMSP',
-  'MLBI',
-  'DLTA'
-]);
+// Zero Ticker Hardcoding: Sector & Archetype classification is 100% general via sectorClassifier.ts & financial statement ratios.
 
-const CPO_AGRI_TICKERS = new Set([
-  'LSIP',
-  'AALI',
-  'TAPG',
-  'DSNG',
-  'SSMS',
-  'SMAR',
-  'SIMP',
-  'STAA',
-  'SGRO',
-  'BWPT',
-  'CSRA',
-  'ANJT',
-  'TBLA',
-  'GZCO',
-  'JAWA',
-  'PALM',
-  'FAPA',
-  'MGRO',
-  'NSSS',
-  'PGUN',
-  'JARR'
-]);
-
-const METALS_HILIRISASI_TICKERS = new Set([
-  'ADMR',
-  'AMMN',
-  'INCO',
-  'MDKA',
-  'NCKL',
-  'MBMA',
-  'BRMS',
-  'ANTM',
-  'TINS',
-  'PSAB',
-  'BRPT',
-  'TPIA',
-  'ESSA',
-  'NICL',
-  'DKFT',
-  'IFSH'
-]);
 
 /**
  * 1. INTERCEPTOR PENYETAHUNAN LABA (Earnings Annualizer)
@@ -819,7 +760,7 @@ export const ValuationEngine = {
         const rawBlendedCompounderPrice = 0.55 * qualityPePriceIdr + 0.45 * pbvTargetPriceIdr;
         const blendedCompounderPrice = tickRounder(
           Math.max(
-            50,
+            1,
             effectiveRoe < dynamicCostOfEquityPct
               ? Math.min(currentBvpsIdr * 0.98, rawBlendedCompounderPrice)
               : rawBlendedCompounderPrice
@@ -861,10 +802,10 @@ export const ValuationEngine = {
         };
       }
 
-      const rawTargetPriceIdr = tickRounder(Math.max(50, pbvTargetPriceIdr));
+      const rawTargetPriceIdr = tickRounder(Math.max(1, pbvTargetPriceIdr));
       const targetPriceIdr =
         effectiveRoe < dynamicCostOfEquityPct && rawTargetPriceIdr >= currentBvpsIdr
-          ? tickRounder(Math.max(50, currentBvpsIdr * 0.96))
+          ? tickRounder(Math.max(1, currentBvpsIdr * 0.96))
           : rawTargetPriceIdr;
       const roeSpreadPct = Number((effectiveRoe - dynamicCostOfEquityPct).toFixed(2));
       const valuationReport = buildDefaultReport(targetPriceIdr, ttmEpsIdr, g, effectiveRoe);
@@ -959,7 +900,7 @@ export const ValuationEngine = {
 
       // Blended 50% 2-Stage Residual Income + 50% Normalized TTM Earnings Power
       const blendedCapexFairValueIdr = tickRounder(
-        Math.max(50, 0.50 * leg1TwoStageRIPriceIdr + 0.50 * leg2EarningsPowerPriceIdr)
+        Math.max(1, 0.50 * leg1TwoStageRIPriceIdr + 0.50 * leg2EarningsPowerPriceIdr)
       );
 
       const impliedTtmPe = Number(
@@ -1120,11 +1061,11 @@ export const ValuationEngine = {
       pbvZScore <= -1.5;
 
     const rawCyclicalTargetPriceIdr = tickRounder(
-      Math.max(50, currentBvpsIdr * normalizedFairPbv)
+      Math.max(1, currentBvpsIdr * normalizedFairPbv)
     );
     const cyclicalTargetPriceIdr =
       normalizedRoePct < dynamicCostOfEquityPct && rawCyclicalTargetPriceIdr >= currentBvpsIdr
-        ? tickRounder(Math.max(50, currentBvpsIdr * 0.96))
+        ? tickRounder(Math.max(1, currentBvpsIdr * 0.96))
         : rawCyclicalTargetPriceIdr;
 
     const valuationReport = buildDefaultReport(
@@ -1142,6 +1083,12 @@ export const ValuationEngine = {
       ? ` [Kondisi Siklus: Regime Dampener Aktif (ROE TTM ${ttmRoePct.toFixed(1)}% < Ke ${dynamicCostOfEquityPct.toFixed(2)}%)]`
       : '';
 
+    const qmjCyclicalDescriptor = isCyclicalDerPenalized
+      ? ` [Penalti QMJ: DER ${der.toFixed(2)}x > 1.0x]`
+      : isSubKeOrStructuralBreak
+      ? ' [Capital Profitability Cap Aktif: Effective ROE < Ke]'
+      : ' [QMJ Lolos: Neraca Sehat]';
+
     return {
       ...valuationReport,
       valuationReport,
@@ -1155,7 +1102,7 @@ export const ValuationEngine = {
       sectorPrimaryPerShareIdr: currentBvpsIdr,
       sectorPrimaryPerShareLabel: 'BVPS Siklus',
       sectorSpecificFairValueIdr: cyclicalTargetPriceIdr,
-      sectorAcademicRationale: `[Modul 3: Pure Cyclical — Anti-Value Trap] Mematikan P/E & EPS TTM puncak siklus. Menggunakan Effective ROE Model ${normalizedRoePct.toFixed(1)}% (ROE TTM ${ttmRoePct.toFixed(1)}%, Ke ${dynamicCostOfEquityPct.toFixed(2)}%, EPS Basis Rp ${normalizedEps7YIdr.toLocaleString('id-ID')}/shm, ω=${rimPersistenceOmega.toFixed(2)}) dan BVPS Rp ${currentBvpsIdr.toLocaleString('id-ID')} menghasilkan Justified PBV ${normalizedFairPbv}x (Target Rp ${cyclicalTargetPriceIdr.toLocaleString('id-ID')}). Saat ini PBV ${impliedPbv}x berada pada Z-Score ${pbvZScore >= 0 ? '+' : ''}${pbvZScore}σ vs Mean Historis Emiten ${pbv10YMean}x (σ=${pbv10YStdDev}x)${cycleConditionDescriptor}${isCyclicalDerPenalized ? ` [Penalti QMJ: DER ${der.toFixed(2)}x > 1.0x]` : ' [QMJ Lolos: Produsen Biaya Rendah & Neraca Kuat]'}.`,
+      sectorAcademicRationale: `[Modul 3: Pure Cyclical — Anti-Value Trap] Mematikan P/E & EPS TTM puncak siklus. Menggunakan Effective ROE Model ${normalizedRoePct.toFixed(1)}% (ROE TTM ${ttmRoePct.toFixed(1)}%, Ke ${dynamicCostOfEquityPct.toFixed(2)}%, EPS Basis Rp ${normalizedEps7YIdr.toLocaleString('id-ID')}/shm, ω=${rimPersistenceOmega.toFixed(2)}) dan BVPS Rp ${currentBvpsIdr.toLocaleString('id-ID')} menghasilkan Justified PBV ${normalizedFairPbv}x (Target Rp ${cyclicalTargetPriceIdr.toLocaleString('id-ID')}). Saat ini PBV ${impliedPbv}x berada pada Z-Score ${pbvZScore >= 0 ? '+' : ''}${pbvZScore}σ vs Mean Historis Emiten ${pbv10YMean}x (σ=${pbv10YStdDev}x)${cycleConditionDescriptor}${qmjCyclicalDescriptor}.`,
       cwipToAssetsRatio,
       capexToDaRatio,
       capexToRevenueRatio,
@@ -1373,16 +1320,10 @@ export const DynamicEnsembleWeighter = {
 
     const midIdx = Math.floor(sortedPrices.length / 2);
     const medianPriceIdr = Math.max(
-      50,
+      1,
       sortedPrices.length % 2 === 1
         ? sortedPrices[midIdx]
         : Math.round((sortedPrices[midIdx - 1] + sortedPrices[midIdx]) / 2)
-    );
-
-    const minModelVal = sortedPrices[0] || medianPriceIdr;
-    const maxModelVal = sortedPrices[sortedPrices.length - 1] || medianPriceIdr;
-    const modelDispersion = Number(
-      ((maxModelVal - minModelVal) / Math.max(1, medianPriceIdr)).toFixed(4)
     );
 
     const devSector = Math.abs(sectorPriceIdr - medianPriceIdr) / medianPriceIdr;
@@ -1432,6 +1373,22 @@ export const DynamicEnsembleWeighter = {
       normEvEbitda = Number(Math.max(0, 1.0 - normSector - normRim).toFixed(4));
     }
 
+    // PART 2.3: Weighted Epistemic Dispersion (weighted standard deviation AFTER outlier trimming to 5% or 0%)
+    const postTrimWeightedMean =
+      normSector * sectorPriceIdr +
+      normRim * rimPriceIdr +
+      normEvEbitda * relValPriceIdr;
+    const postTrimWeightedVariance =
+      normSector * Math.pow(sectorPriceIdr - postTrimWeightedMean, 2) +
+      normRim * Math.pow(rimPriceIdr - postTrimWeightedMean, 2) +
+      normEvEbitda * Math.pow(relValPriceIdr - postTrimWeightedMean, 2);
+    const modelDispersion = Number(
+      (
+        Math.sqrt(Math.max(0, postTrimWeightedVariance)) /
+        Math.max(1, postTrimWeightedMean)
+      ).toFixed(4)
+    );
+
     const outlierPenalizedLeg = outlierNames.length > 0 ? outlierNames.join(', ') : undefined;
     if (outlierPenalizedLeg) {
       confidenceNotes.push(
@@ -1446,7 +1403,7 @@ export const DynamicEnsembleWeighter = {
     const isDispersionPenalized = continuousDispersionPts > 0;
     if (isDispersionPenalized) {
       confidenceNotes.push(
-        `P2.3 Continuous Epistemic Uncertainty: Dispersi Model ${(modelDispersion * 100).toFixed(1)}% → Penalti Kontinu -${continuousDispersionPts} pts`
+        `P2.3 Weighted Epistemic Uncertainty: Dispersi Terbobot ${(modelDispersion * 100).toFixed(1)}% → Penalti Kontinu -${continuousDispersionPts} pts`
       );
     }
 
@@ -1507,7 +1464,7 @@ export const DynamicEnsembleWeighter = {
     );
     const rawWeightedSumIdr = legs.reduce((acc, leg) => acc + leg.priceIdr * leg.weight, 0);
     const intrinsicValueIdr = tickRounder(
-      Math.max(50, rawWeightedSumIdr * combinedDiscountMultiplier)
+      Math.max(1, rawWeightedSumIdr * combinedDiscountMultiplier)
     );
 
     const activeFormulaParts = legs

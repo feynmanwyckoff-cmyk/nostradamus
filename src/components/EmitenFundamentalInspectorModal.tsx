@@ -3264,6 +3264,96 @@ export function EmitenFundamentalInspectorModal({
             </div>
           )}
 
+          {/* PART 1 & PART 3 INSTITUTIONAL GUARDRAIL BANNERS (Data Lag, Holding/JV SOTP, Thin-Equity/One-Off, Liquidity Exit-Trap, Reverse Split) */}
+          {joeliardiEval.earningsLagReport?.isDataLagSuspected && (
+            <div className="p-3.5 rounded-xs bg-indigo-950/90 border border-indigo-400/60 text-indigo-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shadow-sm">
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="px-2 py-0.5 text-[10px] font-mono font-extrabold bg-indigo-600 text-white rounded-xs">
+                    DATA LAG / VERIFIKASI LK TERBARU
+                  </span>
+                  <span className="text-xs font-bold text-indigo-200">
+                    {joeliardiEval.earningsLagReport.periodMetadataLabel} · Active Allocation: 0% Standby
+                  </span>
+                </div>
+                <p className="text-xs text-indigo-100 leading-relaxed">
+                  {joeliardiEval.earningsLagReport.bannerMessage ||
+                    'Data fundamental API kemungkinan belum mencerminkan laporan kuartal terbaru. Lakukan verifikasi manual sebelum eksekusi.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveToolPanel('CALIBRATION')}
+                className="px-2.5 py-1.5 text-[10.5px] font-mono font-bold text-white bg-indigo-600 hover:bg-indigo-500 rounded-xs cursor-pointer whitespace-nowrap shrink-0"
+              >
+                Kalibrasi LK Terbaru →
+              </button>
+            </div>
+          )}
+
+          {joeliardiEval.holdingOrJVReport?.isHoldingOrJVDetected && (
+            <div className="p-3.5 rounded-xs bg-[#F59E0B]/10 border border-[#D97706]/50 text-[#111315] flex flex-col gap-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="px-2 py-0.5 text-[10px] font-mono font-extrabold bg-[#D97706] text-white rounded-xs">
+                  HOLDING / EQUITY-METHOD JV DETECTED (SOTP BLINDSPOT)
+                </span>
+                <span className="text-xs font-bold text-[#B45309]">
+                  Label Valuasi Diubah Menjadi: {joeliardiEval.holdingOrJVReport.fairValueLabelOverride}
+                </span>
+              </div>
+              <p className="text-xs text-neutral-800 leading-relaxed">
+                {joeliardiEval.holdingOrJVReport.auditNote ||
+                  'Struktur Holding/JV terdeteksi: valuasi berbasis PBV/ROE konsolidasi belum mencerminkan nilai pasar (SOTP) entitas anak/asosiasi.'}
+              </p>
+            </div>
+          )}
+
+          {(joeliardiEval.thinEquityReport?.isOneOffOrUnsustainableDividend ||
+            joeliardiEval.thinEquityReport?.isThinEquityDistortion) && (
+            <div className="p-3.5 rounded-xs bg-[#F59E0B]/10 border border-[#F59E0B]/50 text-[#111315] flex flex-col gap-1">
+              <div className="flex flex-wrap items-center gap-2">
+                {joeliardiEval.thinEquityReport?.isOneOffOrUnsustainableDividend && (
+                  <span className="px-2 py-0.5 text-[10px] font-mono font-extrabold bg-[#B45309] text-white rounded-xs">
+                    {joeliardiEval.thinEquityReport.warningBannerText ||
+                      'ONE-OFF / DIVIDEN TINGGI NON-BERKELANJUTAN'}
+                  </span>
+                )}
+                {joeliardiEval.thinEquityReport?.isThinEquityDistortion && (
+                  <span className="px-2 py-0.5 text-[10px] font-mono font-extrabold bg-[#D97706] text-white rounded-xs">
+                    THIN-EQUITY ROE DISTORTION (JANGKAR ROIC: {joeliardiEval.thinEquityReport.roicOrOperatingRoaPct.toFixed(1)}%)
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-neutral-800 leading-relaxed">
+                {joeliardiEval.thinEquityReport?.auditNote}
+              </p>
+            </div>
+          )}
+
+          {(joeliardiEval.isIlliquidExitTrap || joeliardiEval.isReverseSplitDetected) && (
+            <div className="p-3.5 rounded-xs bg-[#E11D48]/10 border border-[#E11D48]/50 text-[#9E2A2B] flex flex-col gap-1">
+              <div className="flex flex-wrap items-center gap-2">
+                {joeliardiEval.isIlliquidExitTrap && (
+                  <span className="px-2 py-0.5 text-[10px] font-mono font-extrabold bg-[#9E2A2B] text-white rounded-xs">
+                    {joeliardiEval.liquidityTrapWarningLabel ||
+                      'RISIKO LIKUIDITAS TIPIS (ADTV < Rp 1 M/hari — EXIT TRAP)'}
+                  </span>
+                )}
+                {joeliardiEval.isReverseSplitDetected && (
+                  <span className="px-2 py-0.5 text-[10px] font-mono font-extrabold bg-[#B45309] text-white rounded-xs">
+                    {joeliardiEval.reverseSplitWarningLabel ||
+                      'REVERSE SPLIT — CEK RISIKO LIKUIDITAS'}
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-[#9E2A2B] leading-relaxed">
+                {joeliardiEval.isIlliquidExitTrap
+                  ? `ADTV 20D tercatat Rp ${((activeStock.adtv20dIdr ?? 0) / 1e9).toFixed(2)} Miliar/hari (< Rp 1,00 Miliar). Skor Size/Liq di-cap maksimal 3,0/10 dan status Buy diblokir otomatis ke ILLIQUID WATCHLIST.`
+                  : 'Terdapat pengumuman Reverse Stock Split resmi. Jangan menyamakan Reverse Split dengan katalis positif Stock Split.'}
+              </p>
+            </div>
+          )}
+
           {/* Concise 1-Line IDX-IC Sector Methodology Notice Strip */}
           {joeliardiEval.sectorMethodologyNotice && (
             <div className="px-3 py-2 bg-[#0D131C] border border-[#222C3C] rounded-xs flex items-center justify-between gap-2 text-[11px] text-slate-200 overflow-hidden">
@@ -3287,14 +3377,14 @@ export function EmitenFundamentalInspectorModal({
             </div>
           )}
 
-          {/* Top Valuation & Intrinsic Value Bar: 3-Box Horizontal Alignment with Fixed 1-Line Title Row & tabular-nums */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 items-stretch">
+          {/* Top Valuation & Intrinsic Value Bar: 4-Box Horizontal Alignment with Fixed 1-Line Title Row & tabular-nums */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-stretch">
             <div className="p-3.5 bg-[#FAF9F6] border border-[#E4E2DD] rounded-xs flex flex-col justify-between h-full tabular-nums">
               <div className="flex items-center justify-between gap-1 text-[10px] font-bold uppercase tracking-wider text-neutral-500 whitespace-nowrap overflow-hidden">
                 <div className="truncate">
                   <MetricTooltip
                     label="HARGA PASAR LIVE (BEI)"
-                    title="Kuotasi Harga Pasar Reguler BEI (.JK)"
+                    title="Kuotasi Harga Pasar Reguler BEI (.JK) & Metadata Periode Fundamental"
                     laymanExplanation="Harga transaksi terakhir saham di pasar reguler Bursa Efek Indonesia beserta acuan harga penutupan sesi sebelumnya (Previous Close), persentase perubahan harian (1D), bulanan (30D), dan sepanjang tahun berjalan (YTD)."
                     practicalGuide="Bandingkan harga pasar ini terhadap Nilai Intrinsik Wajar di sebelahnya untuk melihat apakah saham sedang terdiskon atau sudah mahal."
                   />
@@ -3330,45 +3420,57 @@ export function EmitenFundamentalInspectorModal({
                     ? activeStock.returnYTD
                     : Number((activeStock.return30D * 1.45).toFixed(1));
                 return (
-                  <div className="grid grid-cols-3 gap-1.5 pt-1 border-t border-[#E4E2DD]/70">
-                    <div className="px-1.5 py-1 rounded-2xs bg-[#FFFFFF] border border-[#E4E2DD]/80 flex flex-col">
-                      <span className="text-[9px] font-bold uppercase tracking-wider text-neutral-500 leading-none">
-                        1D
-                      </span>
-                      <span
-                        className={`text-[11px] xl:text-xs font-mono font-bold tabular-nums whitespace-nowrap mt-0.5 ${
-                          activeStock.change1D < 0 ? 'text-[#9E2A2B]' : 'text-[#0D5C46]'
-                        }`}
-                      >
-                        {activeStock.change1D >= 0 ? '+' : ''}
-                        {activeStock.change1D.toFixed(2)}%
-                      </span>
+                  <div className="space-y-1 pt-1 border-t border-[#E4E2DD]/70">
+                    <div className="grid grid-cols-3 gap-1">
+                      <div className="px-1.5 py-1 rounded-2xs bg-[#FFFFFF] border border-[#E4E2DD]/80 flex flex-col min-w-0">
+                        <span className="text-[9px] font-bold uppercase tracking-wider text-neutral-500 leading-none">
+                          1D
+                        </span>
+                        <span
+                          className={`text-[10.5px] xl:text-[11px] font-mono font-bold tabular-nums whitespace-nowrap mt-0.5 ${
+                            activeStock.change1D < 0 ? 'text-[#9E2A2B]' : 'text-[#0D5C46]'
+                          }`}
+                        >
+                          {activeStock.change1D >= 0 ? '+' : ''}
+                          {activeStock.change1D.toFixed(2)}%
+                        </span>
+                      </div>
+                      <div className="px-1.5 py-1 rounded-2xs bg-[#FFFFFF] border border-[#E4E2DD]/80 flex flex-col min-w-0">
+                        <span className="text-[9px] font-bold uppercase tracking-wider text-neutral-500 leading-none">
+                          30D
+                        </span>
+                        <span
+                          className={`text-[10.5px] xl:text-[11px] font-mono font-bold tabular-nums whitespace-nowrap mt-0.5 ${
+                            activeStock.return30D < 0 ? 'text-[#9E2A2B]' : 'text-[#0D5C46]'
+                          }`}
+                        >
+                          {activeStock.return30D >= 0 ? '+' : ''}
+                          {activeStock.return30D.toFixed(1)}%
+                        </span>
+                      </div>
+                      <div className="px-1.5 py-1 rounded-2xs bg-[#FFFFFF] border border-[#E4E2DD]/80 flex flex-col min-w-0">
+                        <span className="text-[9px] font-bold uppercase tracking-wider text-neutral-500 leading-none">
+                          YTD
+                        </span>
+                        <span
+                          className={`text-[10.5px] xl:text-[11px] font-mono font-bold tabular-nums whitespace-nowrap mt-0.5 ${
+                            ytdPct < 0 ? 'text-[#9E2A2B]' : 'text-[#0D5C46]'
+                          }`}
+                        >
+                          {ytdPct >= 0 ? '+' : ''}
+                          {ytdPct.toFixed(1)}%
+                        </span>
+                      </div>
                     </div>
-                    <div className="px-1.5 py-1 rounded-2xs bg-[#FFFFFF] border border-[#E4E2DD]/80 flex flex-col">
-                      <span className="text-[9px] font-bold uppercase tracking-wider text-neutral-500 leading-none">
-                        30D
-                      </span>
-                      <span
-                        className={`text-[11px] xl:text-xs font-mono font-bold tabular-nums whitespace-nowrap mt-0.5 ${
-                          activeStock.return30D < 0 ? 'text-[#9E2A2B]' : 'text-[#0D5C46]'
-                        }`}
-                      >
-                        {activeStock.return30D >= 0 ? '+' : ''}
-                        {activeStock.return30D.toFixed(1)}%
-                      </span>
-                    </div>
-                    <div className="px-1.5 py-1 rounded-2xs bg-[#FFFFFF] border border-[#E4E2DD]/80 flex flex-col">
-                      <span className="text-[9px] font-bold uppercase tracking-wider text-neutral-500 leading-none">
-                        YTD
-                      </span>
-                      <span
-                        className={`text-[11px] xl:text-xs font-mono font-bold tabular-nums whitespace-nowrap mt-0.5 ${
-                          ytdPct < 0 ? 'text-[#9E2A2B]' : 'text-[#0D5C46]'
-                        }`}
-                      >
-                        {ytdPct >= 0 ? '+' : ''}
-                        {ytdPct.toFixed(1)}%
-                      </span>
+                    <div
+                      className="text-[9.5px] font-mono text-neutral-500 truncate"
+                      title={
+                        joeliardiEval.fundamentalPeriodMetadataLabel ||
+                        'Basis Fundamental: TTM s/d Q3-2026'
+                      }
+                    >
+                      {joeliardiEval.fundamentalPeriodMetadataLabel ||
+                        'Basis Fundamental: TTM s/d Q3-2026'}
                     </div>
                   </div>
                 );
@@ -3378,15 +3480,19 @@ export function EmitenFundamentalInspectorModal({
             <div className="p-3.5 bg-[#FAF9F6] border border-[#E4E2DD] rounded-xs flex flex-col justify-between h-full tabular-nums">
               <div className="text-[10px] font-bold uppercase tracking-wider text-[#D97706] bb-amber whitespace-nowrap overflow-hidden truncate">
                 <MetricTooltip
-                  label="NILAI INTRINSIK WAJAR"
+                  label={
+                    joeliardiEval.fairValueCardTitleOverride || 'NILAI INTRINSIK WAJAR'
+                  }
                   title="Harga Wajar: Quantedge Dynamic Sector-Adaptive Ensemble + Graham-Joeliardi Floor"
-                  laymanExplanation="Dieksekusi melalui router ValuationEngine.calculateFairValue(stock) dan DynamicEnsembleWeighter (mendeteksi penalti outlier >40% dari median, konfidensi OCF & korelasi peer ρ), ditambah benchmark independen Graham-Joeliardi Floor (0% bobot ensemble)."
+                  laymanExplanation="Dieksekusi melalui router ValuationEngine.calculateFairValue(stock) dan DynamicEnsembleWeighter (tanpa batas bawah artifisial Rp 50), ditambah benchmark independen Graham-Joeliardi Floor (0% bobot ensemble). Untuk struktur Holding/JV, dilabeli sebagai Standalone Accounting Floor (Non-SOTP)."
                   practicalGuide="Gunakan angka utama sebagai patokan nilai intrinsik dan Graham-Joeliardi Floor sebagai batas bawah keamanan (floor value)."
                   className="text-[#D97706] bb-amber"
                 />
               </div>
               <div className="text-lg font-bold font-mono tabular-nums text-[#111315] my-1 whitespace-nowrap">
-                Rp {formatIdrPriceDisplay(joeliardiEval.intrinsicValueIdr)}
+                {joeliardiEval.intrinsicValueIdr > 0
+                  ? `Rp ${formatIdrPriceDisplay(joeliardiEval.intrinsicValueIdr)}`
+                  : 'Rp 0 / N/A (Distressed)'}
               </div>
               <div className="text-[10px] text-neutral-600 font-mono tabular-nums leading-tight whitespace-nowrap overflow-hidden truncate">
                 Floor G-J:{' '}
@@ -3405,13 +3511,32 @@ export function EmitenFundamentalInspectorModal({
             </div>
 
             <div className="p-3.5 bg-[#FAF9F6] border border-[#E4E2DD] rounded-xs flex flex-col justify-between h-full tabular-nums">
-              <div className="text-[10px] font-bold uppercase tracking-wider text-neutral-500 whitespace-nowrap overflow-hidden truncate">
-                <MetricTooltip
-                  label="UPSIDE / DOWNSIDE & MOS"
-                  title="Pemisahan Matematis Upside/Downside vs Margin of Safety (MoS)"
-                  laymanExplanation="Upside/Downside = ((Harga Wajar − Harga Pasar) ÷ Harga Pasar) × 100%, sedangkan Margin of Safety (MoS) = ((Harga Wajar − Harga Pasar) ÷ Harga Wajar) × 100%. Menampilkan Upside/Downside sebagai metrik utama mencegah distorsi persepsi risiko saat harga pasar melampaui nilai wajar."
-                  practicalGuide="Upside positif & MoS ≥ Syarat Dinamis + Grade A = Akumulasi Rasional; Grade B/C atau Upside negatif = Watchlist / Hold (Active Allocation 0% Standby)."
-                />
+              <div className="flex items-center justify-between gap-1 text-[10px] font-bold uppercase tracking-wider text-neutral-500 whitespace-nowrap overflow-hidden">
+                <div className="truncate">
+                  <MetricTooltip
+                    label="UPSIDE / DOWNSIDE & MOS"
+                    title="Pemisahan Matematis Upside/Downside vs Margin of Safety (MoS)"
+                    laymanExplanation="Upside/Downside = ((Harga Wajar − Harga Pasar) ÷ Harga Pasar) × 100%, sedangkan Margin of Safety (MoS) = ((Harga Wajar − Harga Pasar) ÷ Harga Wajar) × 100%. Rentang -5% s/d +5% dari Fair Value dikategorikan sebagai WAJAR / FAIRLY VALUED."
+                    practicalGuide="Upside positif & MoS ≥ Syarat Dinamis + Grade A = Akumulasi Rasional; Grade B/C atau Upside negatif = Watchlist / Hold (Active Allocation 0% Standby)."
+                  />
+                </div>
+                {joeliardiEval.priceValuationZoneLabel && (
+                  <span
+                    className={`px-1.5 py-0.2 text-[8.5px] font-mono font-bold rounded-xs border shrink-0 ${
+                      joeliardiEval.priceValuationZoneLabel === 'TERDISKON / UNDERVALUED'
+                        ? 'bg-[#059669]/15 text-[#0D5C46] border-[#059669]/40'
+                        : joeliardiEval.priceValuationZoneLabel === 'WAJAR / FAIRLY VALUED'
+                        ? 'bg-[#F59E0B]/15 text-[#D97706] border-[#F59E0B]/40'
+                        : 'bg-[#E11D48]/15 text-[#9E2A2B] border-[#E11D48]/40'
+                    }`}
+                  >
+                    {joeliardiEval.priceValuationZoneLabel === 'WAJAR / FAIRLY VALUED'
+                      ? 'WAJAR (±5%)'
+                      : joeliardiEval.priceValuationZoneLabel === 'TERDISKON / UNDERVALUED'
+                      ? 'TERDISKON'
+                      : 'PREMIUM'}
+                  </span>
+                )}
               </div>
               {(() => {
                 const upsideVal =
@@ -3435,7 +3560,7 @@ export function EmitenFundamentalInspectorModal({
                             joeliardiEval.decisionState === 'STRONG_BUY_CYCLICAL_ZSCORE' ||
                             joeliardiEval.decisionState === 'ACCUMULATE_QUALITY_FAIR_VALUE')
                             ? 'text-[#0D5C46]'
-                            : upsideVal >= 0
+                            : upsideVal >= -5
                             ? 'text-[#D97706]'
                             : 'text-[#9E2A2B]'
                         }`}

@@ -163,10 +163,13 @@ export function toPercentValue(val: number | undefined, fallbackPct: number): nu
 }
 
 /**
- * Standard IDX Tick Size Rounder
+ * Standard IDX Tick Size Rounder (Part 1.4: Removed artificial Rp 50 Gocap hard-clamp;
+ * allows pure mathematical intrinsic value down to Rp 1 per IDX FCA board & BVPS * Justified_PBV,
+ * or Rp 0 when structurally negative/distressed).
  */
 export function roundToIdxTickSize(rawPrice: number): number {
-  const p = Math.max(50, Math.round(rawPrice));
+  if (!Number.isFinite(rawPrice) || rawPrice <= 0) return 0;
+  const p = Math.max(1, Math.round(rawPrice));
   if (p < 200) return p;
   if (p < 500) return Math.round(p / 2) * 2;
   if (p < 2000) return Math.round(p / 5) * 5;
@@ -894,7 +897,8 @@ export function calculateTwoStageCapexAggressorRI(
   );
 
   const rawIntrinsicPerShare = (bvps0 + explicitStage1Pv + terminalValuePv) * qualityMultiplier;
-  const intrinsicValuePerShareIDR = tickRounder(Math.max(50, rawIntrinsicPerShare));
+  const intrinsicValuePerShareIDR =
+    rawIntrinsicPerShare <= 0 ? 0 : tickRounder(Math.max(1, rawIntrinsicPerShare));
 
   const formulaAuditLog = `2-Stage RI [ROIC ${(bestRoic * 100).toFixed(1)}% ${
     isRoicAboveKe ? '>' : '≤'
@@ -1030,7 +1034,8 @@ export function calculateInvariantGrahamJoeliardiFloor(
   const isMoatHaircutApplied = isLowRoe || isHighDer;
   const moatHaircutMultiplier = isMoatHaircutApplied ? haircutFactor : 1.0;
 
-  const rawStandaloneFloor = tickRounder(Math.max(50, rawFormula * moatHaircutMultiplier));
+  const rawStandaloneFloor =
+    rawFormula <= 0 ? 0 : tickRounder(Math.max(1, rawFormula * moatHaircutMultiplier));
 
   // FASE 3 Always-On Hard Invariant: standaloneFloor <= maxRatioToEnsemble (90%) * ensembleFairValue
   // Closes Finding F4: Prevents un-clamped floors from sitting at 91%–99% of ensembleFairValue.
@@ -1039,17 +1044,17 @@ export function calculateInvariantGrahamJoeliardiFloor(
     typeof params.ensembleFairValue === 'number' &&
     Number.isFinite(params.ensembleFairValue) &&
     params.ensembleFairValue < Number.MAX_SAFE_INTEGER / 2;
-  const safeEnsemble = Math.max(50, Number(params.ensembleFairValue) || rawStandaloneFloor);
+  const safeEnsemble = Math.max(1, Number(params.ensembleFairValue) || rawStandaloneFloor);
   let maxAllowedFloor = Number.MAX_SAFE_INTEGER;
   if (hasExplicitEnsemble) {
-    const rawLimit = Math.max(50, safeEnsemble * maxRatio);
+    const rawLimit = Math.max(1, safeEnsemble * maxRatio);
     let candidate = tickRounder(rawLimit);
-    for (let guard = 0; guard < 6 && candidate > rawLimit + 1e-6 && candidate > 50; guard++) {
+    for (let guard = 0; guard < 6 && candidate > rawLimit + 1e-6 && candidate > 1; guard++) {
       const step =
         candidate > 5000 ? 25 : candidate > 2000 ? 10 : candidate > 500 ? 5 : candidate > 200 ? 2 : 1;
-      const nextCandidate = tickRounder(Math.max(50, candidate - step));
+      const nextCandidate = tickRounder(Math.max(1, candidate - step));
       if (nextCandidate >= candidate) {
-        candidate = Math.max(50, candidate - step);
+        candidate = Math.max(1, candidate - step);
         break;
       }
       candidate = nextCandidate;
@@ -1155,7 +1160,8 @@ export function calculateHistoricalEvEbitda5YAnchor(params: {
   // For Financials (where EV/EBITDA is not meaningful), use 5Y/10Y Historical Normalized PBV Band
   if (params.sector === 'Financials') {
     const histPbvMean = Math.max(0.85, Math.min(3.8, params.pbv10YMean ?? 1.95));
-    const anchorFairPriceIDR = tickRounder(Math.max(50, params.bvps * histPbvMean * qualityMult));
+    const anchorFairPriceIDR =
+      params.bvps <= 0 ? 0 : tickRounder(Math.max(1, params.bvps * histPbvMean * qualityMult));
     return {
       anchorFairPriceIDR,
       impliedEvToEbitda: Number((params.price / Math.max(1, params.bvps)).toFixed(2)),
@@ -1210,7 +1216,9 @@ export function calculateHistoricalEvEbitda5YAnchor(params: {
 
   const targetEnterpriseValue = ebitdaTTM * fairEvToEbitda5YMean;
   const targetEquityValue = Math.max(params.equityAttributable * 0.45, targetEnterpriseValue - netDebt);
-  const anchorFairPriceIDR = tickRounder(Math.max(50, targetEquityValue / shares));
+  const rawAnchorPerShare = targetEquityValue / shares;
+  const anchorFairPriceIDR =
+    rawAnchorPerShare <= 0 ? 0 : tickRounder(Math.max(1, rawAnchorPerShare));
   const ebitdaPerShareIDR = Math.max(1, Math.round(ebitdaTTM / shares));
 
   return {
@@ -1346,21 +1354,27 @@ export function buildTacticalOverlayFromStatArb(params: {
  *   when dispersion is low.
  */
 export interface DispersionPenaltyInput {
-  valuationOutputsIDR: number[];  // Array of active intrinsic model valuations (e.g. [twoStageRI, earningsPower, evEbitda5Y])
+  valuationOutputsIDR: number[];  // Array of active intrinsic model valuations (unclamped pure values)
   rawConvictionScore: number;     // 0 - 100
   isOutlierEnsembleActive?: boolean;
+  /**
+   * PART 2.3: Post-trimming ensemble weights (after outlier model weight is cut to 5% or 0%).
+   * When provided, epistemic dispersion is computed via Weighted Standard Deviation (CV_weighted)
+   * so a single trimmed historical outlier leg no longer penalizes high-conviction compounders.
+   */
+  postTrimWeights?: number[];
 }
 
 export interface DispersionPenaltyOutput {
   minVal: number;
   maxVal: number;
   medianVal: number;
-  modelDispersion: number;        // (maxVal - minVal) / medianVal
+  modelDispersion: number;        // Weighted dispersion (or (maxVal - minVal) / medianVal when unweighted)
   isDispersionPenalized: boolean;
   dispersionPenaltyPts: number;   // Continuous 0 - 15 points (integer rounded)
   continuousPenaltyPts: number;   // Exact continuous penalty (2 decimals)
   adjustedConvictionScore: number;
-  tranche1ScalingFactor: number;  // 0.35 (35% of max allocation) when dispersion > 0.40, else 0.60
+  tranche1ScalingFactor: number;  // 0.35 (35% of max allocation) when dispersion > 0.40, else 0.50
   fairValueRangeIdr: [number, number];
   penaltyReason?: string;
 }
@@ -1368,9 +1382,18 @@ export interface DispersionPenaltyOutput {
 export function applyDispersionPenalty(
   input: DispersionPenaltyInput
 ): DispersionPenaltyOutput {
-  const validPrices = input.valuationOutputsIDR
-    .filter((v) => typeof v === 'number' && Number.isFinite(v) && v > 0)
-    .sort((a, b) => a - b);
+  const rawPairs = input.valuationOutputsIDR.map((val, idx) => ({
+    val: typeof val === 'number' && Number.isFinite(val) ? val : 0,
+    weight:
+      Array.isArray(input.postTrimWeights) &&
+      typeof input.postTrimWeights[idx] === 'number' &&
+      Number.isFinite(input.postTrimWeights[idx])
+        ? Math.max(0, input.postTrimWeights[idx])
+        : null
+  }));
+
+  const validPairs = rawPairs.filter((p) => p.val > 0);
+  const validPrices = validPairs.map((p) => p.val).sort((a, b) => a - b);
 
   if (validPrices.length === 0) {
     return {
@@ -1382,7 +1405,7 @@ export function applyDispersionPenalty(
       dispersionPenaltyPts: 0,
       continuousPenaltyPts: 0,
       adjustedConvictionScore: input.rawConvictionScore,
-      tranche1ScalingFactor: 0.60,
+      tranche1ScalingFactor: 0.50,
       fairValueRangeIdr: [0, 0]
     };
   }
@@ -1395,7 +1418,30 @@ export function applyDispersionPenalty(
       ? validPrices[midIdx]
       : (validPrices[midIdx - 1] + validPrices[midIdx]) / 2;
 
-  const modelDispersion = Number(((maxVal - minVal) / Math.max(1, medianVal)).toFixed(4));
+  // PART 2.3: Weighted Epistemic Dispersion after outlier trimming
+  let modelDispersion = Number(((maxVal - minVal) / Math.max(1, medianVal)).toFixed(4));
+  const hasExplicitPostTrimWeights =
+    Array.isArray(input.postTrimWeights) &&
+    validPairs.every((p) => p.weight !== null) &&
+    validPairs.reduce((acc, p) => acc + (p.weight ?? 0), 0) > 0.01;
+
+  if (hasExplicitPostTrimWeights) {
+    const totalW = validPairs.reduce((acc, p) => acc + (p.weight ?? 0), 0);
+    const normPairs = validPairs.map((p) => ({
+      val: p.val,
+      w: (p.weight ?? 0) / totalW
+    }));
+    const weightedMean = normPairs.reduce((acc, p) => acc + p.w * p.val, 0);
+    const weightedVariance = normPairs.reduce(
+      (acc, p) => acc + p.w * Math.pow(p.val - weightedMean, 2),
+      0
+    );
+    const weightedStdDev = Math.sqrt(Math.max(0, weightedVariance));
+    // Scale weighted CV by 2.0 (equivalent to full range across +/- 1 sigma) for seamless threshold continuity
+    modelDispersion = Number(
+      ((weightedStdDev * 2.0) / Math.max(1, weightedMean)).toFixed(4)
+    );
+  }
 
   // Continuous linear ramp starting at delta_0 = 0.15 up to 15.0 pts at delta = 0.626
   const rawContinuousPenalty = Math.min(15.0, Math.max(0, (modelDispersion - 0.15) * 31.5));
@@ -1406,7 +1452,7 @@ export function applyDispersionPenalty(
 
   let penaltyReason: string | undefined;
   if (isDispersionPenalized) {
-    penaltyReason = `[EPISTEMIC_DISPERSION_PENALTY] Dispersi kontinu antar-model valuasi intrinsik sebesar ${(
+    penaltyReason = `[EPISTEMIC_DISPERSION_PENALTY] Dispersi tertimbang (post-trimming) antar-model valuasi intrinsik sebesar ${(
       modelDispersion * 100
     ).toFixed(1)}% (Rentang Wajar Rp ${Math.round(minVal).toLocaleString(
       'id-ID'
@@ -1443,11 +1489,15 @@ export function applyDispersionPenalty(
 
 /**
  * Single Source of Truth for Conviction Grade string across Header Badges, Banner, Risk Sizing & Narrative.
+ * PART 4.2: Includes Tier D (AVOID / SEVERELY OVERVALUED), DATA LAG / VERIFIKASI LK TERBARU, and ILLIQUID WATCHLIST.
  */
 export function resolveConvictionGrade(
   score: number,
   options?: {
     isHscFlagged?: boolean;
+    isDataLagSuspected?: boolean;
+    isIlliquidExitTrap?: boolean;
+    upsideDownsidePct?: number;
     maxAllowedStatus?: SanityReport['maxAllowedStatus'];
     sanityStatus?: SanityReport['status'];
     isRfStale?: boolean;
@@ -1457,8 +1507,23 @@ export function resolveConvictionGrade(
   if (options?.isHscFlagged) {
     return 'D (AVOID / HSC)';
   }
+  // PART 1.1: Data Lag Guard takes precedence over hard AVOID so lagging feeds don't trigger false value-trap punishment
+  if (options?.isDataLagSuspected) {
+    return 'DATA LAG / VERIFIKASI LK TERBARU';
+  }
   if (options?.maxAllowedStatus === 'DATA_AUDIT_REQUIRED' || options?.sanityStatus === 'FAIL') {
     return 'DATA_AUDIT_REQUIRED';
+  }
+  // PART 4.2: Tier D (AVOID / SEVERELY OVERVALUED) when (Downside <= -30% OR score < 50) AND !isDataLagSuspected
+  if (
+    (typeof options?.upsideDownsidePct === 'number' && options.upsideDownsidePct <= -30.0) ||
+    score < 50
+  ) {
+    return 'D (AVOID / SEVERELY OVERVALUED)';
+  }
+  // PART 3.2: Hard Liquidity Gate (Exit-Trap Guard: ADTV < Rp 1 Miliar or Free Float < 7.5%)
+  if (options?.isIlliquidExitTrap) {
+    return 'ILLIQUID WATCHLIST';
   }
   if (
     options?.maxAllowedStatus === 'WATCHLIST_SEED_CAPPED' ||
@@ -1494,6 +1559,9 @@ export function resolveExecutionThesis(params: {
   isHscPenaltyActive?: boolean;
   isDispersionPenalized?: boolean;
   isNonOpCatalystRejected?: boolean;
+  isDataLagSuspected?: boolean;
+  isIlliquidExitTrap?: boolean;
+  upsideDownsidePct?: number;
   marginOfSafetyPct?: number;
   tranche1SharePct?: number;
   tranche2SharePct?: number;
@@ -1512,20 +1580,50 @@ export function resolveExecutionThesis(params: {
     isHscPenaltyActive,
     isDispersionPenalized,
     isNonOpCatalystRejected,
-    tranche1SharePct = 60,
-    tranche2SharePct = 40,
+    tranche1SharePct = 50,
+    tranche2SharePct = 50,
     maxBarbellCapPct
   } = params;
   const ceilingNote =
     typeof maxBarbellCapPct === 'number' && maxBarbellCapPct > 0
       ? ` [Active Allocation: 0% (Standby) · Proyeksi Plafon Jika Trigger Terpenuhi: Maks. ${maxBarbellCapPct.toFixed(2)}% (T1 ${tranche1SharePct}% + T2 ${tranche2SharePct}%)]`
-      : ' [Active Allocation: 0% (Standby)]';
+      : ' [Active Allocation: 0% (Standby) · Proyeksi Plafon: 0% (Dilarang Masuk)]';
+
+  if (convictionGrade === 'DATA LAG / VERIFIKASI LK TERBARU' || params.isDataLagSuspected) {
+    return {
+      primaryActionLabel: 'DATA LAG / VERIFIKASI LK TERBARU (STANDBY 0%)',
+      holdingFactorsExplanation:
+        'Data fundamental API kemungkinan belum mencerminkan laporan kuartal terbaru di tengah lonjakan momentum/katalis baru. Lakukan verifikasi manual sebelum eksekusi.',
+      narrativeExecutionSentence: `DATA LAG / VERIFIKASI LK TERBARU — tahan vonis ekstrem dan verifikasi rilis laporan keuangan terbaru BEI sebelum eksekusi.${ceilingNote}`
+    };
+  }
 
   if (convictionGrade === 'D (AVOID / HSC)') {
     return {
-      primaryActionLabel: 'HINDARI / JANGAN AKUMULASI (HARD BLOCK HSC)',
-      holdingFactorsExplanation: 'Terdeteksi risiko tata kelola / konsentrasi kepemilikan ekstrem KSEI (High Shareholder Concentration).',
-      narrativeExecutionSentence: `HINDARI / JANGAN AKUMULASI (HARD BLOCK HSC) — terdeteksi risiko konsentrasi kepemilikan ekstrem KSEI.${ceilingNote}`
+      primaryActionLabel: 'AVOID — HARD BLOCK HSC (DILARANG MASUK)',
+      holdingFactorsExplanation: 'Terdeteksi risiko tata kelola / konsentrasi kepemilikan ekstrem KSEI tanpa likuiditas memadai.',
+      narrativeExecutionSentence: `AVOID — HARD BLOCK HSC (Active Allocation: 0% · Proyeksi Plafon: 0% Dilarang Masuk).`
+    };
+  }
+
+  if (convictionGrade === 'D (AVOID / SEVERELY OVERVALUED)') {
+    const downsideStr =
+      typeof params.upsideDownsidePct === 'number'
+        ? `Downside ${params.upsideDownsidePct.toFixed(1)}%`
+        : `Skor Konviksi ${score}/100`;
+    return {
+      primaryActionLabel: 'AVOID / SEVERELY OVERVALUED (DILARANG MASUK)',
+      holdingFactorsExplanation: `Harga pasar mengalami overvaluasi berat (${downsideStr}) atau destruksi nilai fundamental (Effective ROE < Ke).`,
+      narrativeExecutionSentence: `AVOID / SEVERELY OVERVALUED — Active Allocation dikunci pada 0% dan Proyeksi Plafon 0% (Dilarang Masuk) karena risiko penurunan nilai intrinsik sangat tinggi (${downsideStr}).`
+    };
+  }
+
+  if (convictionGrade === 'ILLIQUID WATCHLIST' || params.isIlliquidExitTrap) {
+    return {
+      primaryActionLabel: 'ILLIQUID WATCHLIST — RISIKO EXIT TRAP (ADTV < Rp 1 M/HARI)',
+      holdingFactorsExplanation:
+        'Likuiditas transaksi harian sangat tipis (ADTV 20D < Rp 1 Miliar/hari atau Free Float < 7,5%) sehingga berisiko memicu jebakan likuiditas (exit trap).',
+      narrativeExecutionSentence: `ILLIQUID WATCHLIST — status BUY diblokir keras karena ADTV 20D < Rp 1 Miliar/hari (Exit Trap).${ceilingNote}`
     };
   }
 
@@ -1544,13 +1642,13 @@ export function resolveExecutionThesis(params: {
     score < 65
   ) {
     return {
-      primaryActionLabel: 'SPECULATIVE WATCHLIST / TUNGGU AUDIT DATA',
+      primaryActionLabel: 'SPECULATIVE WATCHLIST / TUNGGU KONFIRMASI FUNDAMENTAL',
       holdingFactorsExplanation:
         sanityStatus === 'SEED_WARN' || convictionGrade === 'C (SEED CAPPED)'
           ? 'Data fundamental masih berstatus fallback katalog statis (SEED_WARN) atau skor konviksi di bawah ambang 65/100.'
-          : 'Skor konviksi di bawah ambang institusional 65/100 atau bantalan Margin of Safety belum memadai.',
+          : 'Skor konviksi berada di zona spekulatif (< 65/100) atau bantalan Margin of Safety belum memadai.',
       narrativeExecutionSentence:
-        `SPECULATIVE WATCHLIST / TUNGGU AUDIT DATA — tahan alokasi modal baru hingga kualitas fundamental dan diskon valuasi terkonfirmasi.${ceilingNote}`
+        `SPECULATIVE WATCHLIST / TUNGGU KONFIRMASI FUNDAMENTAL — tahan alokasi modal baru hingga kualitas fundamental dan diskon valuasi terkonfirmasi.${ceilingNote}`
     };
   }
 
@@ -1560,18 +1658,18 @@ export function resolveExecutionThesis(params: {
     params.isHighConvictionActionEligible === false
   ) {
     const factors: string[] = [];
-    if (isWeakMoat) factors.push('Weak Moat Penalty (ROE/ROIC di bawah Cost of Equity)');
-    if (isHscPenaltyActive) factors.push('HSC Concentration Penalty');
-    if (isDispersionPenalized) factors.push('Epistemic Dispersion (ketidakpastian antar-model valuasi)');
-    if (isNonOpCatalystRejected) factors.push('Guardrail Kualitas Laba (Katalis Non-Operasional Ditolak)');
+    if (isWeakMoat) factors.push('spread profitabilitas di bawah Cost of Equity (ROE < Ke)');
+    if (isHscPenaltyActive) factors.push('konsentrasi kepemilikan KSEI');
+    if (isDispersionPenalized) factors.push('dispersi antar-model valuasi');
+    if (isNonOpCatalystRejected) factors.push('katalis laba non-operasional');
     if (factors.length === 0) {
-      factors.push('Skor konviksi berada di pita transisi 65-74/100 atau Margin of Safety belum mencapai syarat eksekusi');
+      factors.push('skor konviksi berada di pita transisi 65–74/100 atau harga berada di zona wajar/premium');
     }
     const factorStr = factors.join(', ');
     return {
-      primaryActionLabel: 'WATCHLIST / HOLD — TUNGGU KONFIRMASI SKOR ATAU DISKON LEBIH DALAM',
-      holdingFactorsExplanation: `Faktor penahan utama: ${factorStr}.`,
-      narrativeExecutionSentence: `WATCHLIST / HOLD — TUNGGU KONFIRMASI SKOR ATAU DISKON LEBIH DALAM (Faktor penahan: ${factorStr}).${ceilingNote}`
+      primaryActionLabel: 'WATCHLIST / HOLD — TUNGGU KONFIRMASI ATAU DISKON LEBIH DALAM',
+      holdingFactorsExplanation: `Keputusan investasi ditahan pada Watchlist karena ${factorStr}.`,
+      narrativeExecutionSentence: `WATCHLIST / HOLD — tunggu koreksi harga ke zona diskon atau perbaikan kualitas laba (${factorStr}).${ceilingNote}`
     };
   }
 
@@ -1581,16 +1679,16 @@ export function resolveExecutionThesis(params: {
     (score >= 75 && score < 80)
   ) {
     return {
-      primaryActionLabel: 'AKUMULASI SELEKTIF DI ZONA DISKON',
-      holdingFactorsExplanation: 'Fundamental solid (Skor 75-79/100, Grade A-) dengan disiplin masuk ketat di rentang harga diskon.',
-      narrativeExecutionSentence: `AKUMULASI SELEKTIF DI ZONA DISKON melalui pembagian Tranche 1 (${tranche1SharePct}%) dan Tranche 2 (${tranche2SharePct}%).`
+      primaryActionLabel: 'BUY (SOLID VALUE) — AKUMULASI SELEKTIF DI ZONA DISKON',
+      holdingFactorsExplanation: 'Fundamental solid (Skor 75–79/100, Grade A-) dengan disiplin masuk bertahap di rentang harga diskon.',
+      narrativeExecutionSentence: `BUY (SOLID VALUE) — akumulasi selektif di zona diskon melalui pembagian Tranche 1 (${tranche1SharePct}%) dan Tranche 2 (${tranche2SharePct}%).`
     };
   }
 
   return {
-    primaryActionLabel: 'LAYAK AKUMULASI BERTAHAP (CORE CONVICTION)',
-    holdingFactorsExplanation: 'Kualitas bisnis, neraca, dan Margin of Safety memenuhi standar tertinggi Core Conviction (Skor Min. 80/100).',
-    narrativeExecutionSentence: `LAYAK AKUMULASI BERTAHAP (CORE CONVICTION) dengan disiplin pembagian Tranche 1 (${tranche1SharePct}%) dan Tranche 2 (${tranche2SharePct}%).`
+    primaryActionLabel: 'BUY (CORE CONVICTION) — LAYAK AKUMULASI BERTAHAP',
+    holdingFactorsExplanation: 'Kualitas bisnis, neraca, dan Margin of Safety memenuhi standar tertinggi Core Conviction (Skor ≥ 80/100).',
+    narrativeExecutionSentence: `BUY (CORE CONVICTION) — layak akumulasi bertahap dengan disiplin pembagian Tranche 1 (${tranche1SharePct}%) dan Tranche 2 (${tranche2SharePct}%).`
   };
 }
 
@@ -1619,11 +1717,17 @@ export interface VolatilitySizingAndStopInput {
   dispersionPenalty: DispersionPenaltyOutput;
   sanityReport: SanityReport;
   isHscFlagged?: boolean;
+  isDataLagSuspected?: boolean;
+  isIlliquidExitTrap?: boolean;
+  upsideDownsidePct?: number;
+  isPureCyclicalRoute?: boolean;
+  isPureCyclical?: boolean;
   effectiveCostOfEquity?: number; // Decimal
   debtToEquity?: number;
   maxDrawdown1YPct?: number;      // Optional 1Y Max Drawdown (%) for drawdown-aware sizing
   maxArchetypeAllocationPct?: number; // Optional SectorProfile sizing cap
   stopLossBandPct?: [number, number]; // Optional SectorProfile stop band [minPct, maxPct]
+  unclampedAtrStop?: boolean;     // PART 4.1: When true, uses pure 2.25x-2.5x ATR stop without artificial upper clamping
   tickRounder?: (price: number) => number;
 }
 
@@ -1631,104 +1735,13 @@ export function calculateVolatilityTargetedSizingAndStop(
   input: VolatilitySizingAndStopInput
 ): RiskSizingResult {
   const tickRounder = input.tickRounder ?? roundToIdxTickSize;
-  const price = Math.max(50, Number(input.price) || 100);
+  const price = Math.max(1, Number(input.price) || 100);
   const beta1Y = Math.max(0.25, Number(input.beta1Y) || 1.0);
   const realizedVolDecimal = Math.max(0.08, toDecimalRate(input.realizedAnnualVol, 0.24));
   const atr20IDR = Math.max(1, Math.round(Number(input.atr20) || price * 0.025));
 
-  // 1. Inverse Beta Cap (1/Beta propensity, bounded [4.0%, 18.0%])
-  const inverseBetaCapPct = Number(
-    Math.max(4.0, Math.min(18.0, 12.5 / Math.max(0.35, beta1Y))).toFixed(2)
-  );
-
-  // 2. Smooth Strictly Monotonic Inverse Volatility Cap (Closing Finding F5):
-  // Eliminates the flat 12.5% floor on 25%-35% volatility.
-  const isHighStockVol = realizedVolDecimal > 0.35;
-  let rawInverseVolatilityCapPct = 18.0;
-  if (isHighStockVol) {
-    // Strictly monotonic decrease from 12.0% at 35% vol down to 8.0% at >=60% vol
-    const volExcess = Math.min(0.25, realizedVolDecimal - 0.35);
-    rawInverseVolatilityCapPct = 12.0 - (volExcess / 0.25) * 4.0;
-  } else {
-    // Strictly monotonic decrease from 18.0% at <=14% vol down to 12.0% at 35% vol
-    const volProgress = Math.max(0, Math.min(1, (realizedVolDecimal - 0.14) / (0.35 - 0.14)));
-    rawInverseVolatilityCapPct = 18.0 - volProgress * 6.0;
-  }
-
-  // Optional Drawdown dampening when 1Y max drawdown exceeds 25%
-  const maxDdPct = Math.abs(Number(input.maxDrawdown1YPct) || 0);
-  const drawdownDampenerPct =
-    maxDdPct > 25 ? Math.min(2.5, ((maxDdPct - 25) / 35) * 2.5) : 0;
-
-  const inverseVolatilityCapPct = Number(
-    Math.max(6.0, Math.min(18.0, rawInverseVolatilityCapPct - drawdownDampenerPct)).toFixed(2)
-  );
-
-  // 3. Market Regime Cap:
-  // If IHSG market regime is VOLATIL, cap max allocation strictly within 8.0% - 12.0%
-  const isVolatileRegime = input.marketRegime === 'VOLATIL';
-  const regimeCapPct = isVolatileRegime
-    ? realizedVolDecimal > 0.35
-      ? 8.5
-      : 10.5
-    : input.marketRegime === 'WASPADA'
-    ? 14.0
-    : 18.0;
-
-  const isVolatilityScalarTriggered = isHighStockVol || isVolatileRegime;
-
-  const archetypeCapPct =
-    typeof input.maxArchetypeAllocationPct === 'number' && input.maxArchetypeAllocationPct > 0
-      ? input.maxArchetypeAllocationPct
-      : 18.0;
-
-  // Final Barbell Position Ceiling: Math.min(inverseBetaCap, inverseVolatilityCap, regimeCap, archetypeCap)
-  let finalMaxAllocationPct = Number(
-    Math.min(inverseBetaCapPct, inverseVolatilityCapPct, regimeCapPct, archetypeCapPct).toFixed(2)
-  );
-
-  // Enforce strict 8% - 12% upper ceiling guarantee whenever Volatility Scalar is triggered
-  if (isVolatilityScalarTriggered) {
-    finalMaxAllocationPct = Number(
-      Math.max(8.0, Math.min(12.0, finalMaxAllocationPct)).toFixed(2)
-    );
-  }
-
-  // Tranche Sizing (Single Source of Truth: derived strictly from tranche1ScalingFactor)
-  const t1Factor = input.dispersionPenalty.tranche1ScalingFactor;
-  const tranche1AllocationPct = Number((finalMaxAllocationPct * t1Factor).toFixed(2));
-  const tranche2AllocationPct = Number(
-    Math.max(0, finalMaxAllocationPct - tranche1AllocationPct).toFixed(2)
-  );
-  const tranche1SharePct = Math.round(
-    (tranche1AllocationPct / Math.max(0.01, finalMaxAllocationPct)) * 100
-  );
-  const tranche2SharePct = Math.max(0, 100 - tranche1SharePct);
-  const isTranche1CappedByDispersion = tranche1SharePct <= 40;
-
   // -------------------------------------------------------------------------
-  // ATR / VOLATILITY-CALIBRATED STOP LOSS (BOUNDED WITHIN SECTOR STOP BAND)
-  // Formula: stopDistance = Math.max(2.5 * ATR_20, price * 1.5 * (realizedAnnualVol / Math.sqrt(12)))
-  // -------------------------------------------------------------------------
-  const atrMultipleStopDistanceIDR = 2.5 * atr20IDR;
-  const volMonthlyStopDistanceIDR = price * 1.5 * (realizedVolDecimal / Math.sqrt(12));
-  const rawStopDistanceIDR = Math.max(atrMultipleStopDistanceIDR, volMonthlyStopDistanceIDR);
-
-  const minStopBandDec = (input.stopLossBandPct?.[0] ?? 12.0) / 100;
-  const maxStopBandDec = (input.stopLossBandPct?.[1] ?? 18.0) / 100;
-  const minAllowedStopIDR = price * minStopBandDec;
-  const maxAllowedStopIDR = price * maxStopBandDec;
-  const clampedStopDistanceIDR = Math.max(
-    minAllowedStopIDR,
-    Math.min(maxAllowedStopIDR, rawStopDistanceIDR)
-  );
-
-  const stopLossPriceIDR = tickRounder(Math.max(50, price - clampedStopDistanceIDR));
-  const appliedStopDistanceIDR = Math.max(0, price - stopLossPriceIDR);
-  const stopLossPct = Number(((appliedStopDistanceIDR / price) * 100).toFixed(2));
-
-  // -------------------------------------------------------------------------
-  // CONVICTION SCORE PENALTIES & GRADE GUARDRAIL ENFORCEMENT
+  // CONVICTION SCORE PENALTIES & GRADE GUARDRAIL ENFORCEMENT (Computed first to scale cap & tranche)
   // -------------------------------------------------------------------------
   const penaltyReasons: string[] = [];
   if (input.dispersionPenalty.penaltyReason) {
@@ -1779,19 +1792,151 @@ export function calculateVolatilityTargetedSizingAndStop(
 
   const finalConvictionGrade = resolveConvictionGrade(adjustedConvictionScore, {
     isHscFlagged: input.isHscFlagged,
+    isDataLagSuspected: input.isDataLagSuspected,
+    isIlliquidExitTrap: input.isIlliquidExitTrap,
+    upsideDownsidePct: input.upsideDownsidePct,
     maxAllowedStatus: input.sanityReport.maxAllowedStatus,
     sanityStatus: input.sanityReport.status,
     isRfStale: input.sanityReport.isRfStale,
     preserveLegacySolidValueForStaleRf: true
   });
 
+  // -------------------------------------------------------------------------
+  // PART 4.1: STRICT INVERSE-VOLATILITY & 1/BETA BARBELL SIZING (ANTI-INVERSION)
+  // High-Beta stocks (>1.5) MUST have a cap strictly less than half (<50%) of Low-Beta defensive stocks (<0.9).
+  // -------------------------------------------------------------------------
+  // 1. Inverse Beta Cap: Low-Beta (<0.85) reaches 15.0%–18.0%; High-Beta (>1.5) is scaled down to <= 6.2% (< 50% of Low-Beta)
+  const rawInverseBeta =
+    beta1Y > 1.35
+      ? 10.5 / Math.pow(beta1Y, 1.35)
+      : 12.5 / Math.max(0.35, beta1Y);
+  const inverseBetaCapPct = Number(
+    Math.max(3.0, Math.min(18.0, rawInverseBeta)).toFixed(2)
+  );
+
+  // 2. Inverse Volatility Cap: Base_Cap = min(Max_Single_Pos, Target_Risk_Budget / Annualized_Vol)
+  const isHighStockVol = realizedVolDecimal > 0.35;
+  let rawInverseVolatilityCapPct = 18.0;
+  if (isHighStockVol) {
+    const volExcess = Math.min(0.25, realizedVolDecimal - 0.35);
+    rawInverseVolatilityCapPct = 12.0 - (volExcess / 0.25) * 4.0;
+  } else {
+    const volProgress = Math.max(0, Math.min(1, (realizedVolDecimal - 0.14) / (0.35 - 0.14)));
+    rawInverseVolatilityCapPct = 18.0 - volProgress * 6.0;
+  }
+
+  const maxDdPct = Math.abs(Number(input.maxDrawdown1YPct) || 0);
+  const drawdownDampenerPct =
+    maxDdPct > 25 ? Math.min(2.5, ((maxDdPct - 25) / 35) * 2.5) : 0;
+
+  const inverseVolatilityCapPct = Number(
+    Math.max(5.0, Math.min(18.0, rawInverseVolatilityCapPct - drawdownDampenerPct)).toFixed(2)
+  );
+
+  // 3. Market Regime Cap:
+  const isVolatileRegime = input.marketRegime === 'VOLATIL';
+  const regimeCapPct = isVolatileRegime
+    ? realizedVolDecimal > 0.35
+      ? 8.5
+      : 10.5
+    : input.marketRegime === 'WASPADA'
+    ? 14.0
+    : 18.0;
+
+  const isVolatilityScalarTriggered = isHighStockVol || isVolatileRegime;
+
+  const archetypeCapPct =
+    typeof input.maxArchetypeAllocationPct === 'number' && input.maxArchetypeAllocationPct > 0
+      ? input.maxArchetypeAllocationPct
+      : 18.0;
+
+  let finalMaxAllocationPct = Number(
+    Math.min(inverseBetaCapPct, inverseVolatilityCapPct, regimeCapPct, archetypeCapPct).toFixed(2)
+  );
+
+  // When Volatility Scalar is triggered on low-beta stocks (e.g. Beta 0.45 with Vol 42%), keep within 8% - 12%,
+  // EXCEPT when high Beta (>1.35) requires an even lower cap (< 7%) to preserve the <50% High-Beta vs Low-Beta rule!
+  if (isVolatilityScalarTriggered && beta1Y <= 1.25) {
+    finalMaxAllocationPct = Number(
+      Math.max(8.0, Math.min(12.0, finalMaxAllocationPct)).toFixed(2)
+    );
+  }
+
+  // PART 4.2: Tier D (AVOID / SEVERELY OVERVALUED) or HSC locks Proyeksi Plafon = 0% (Dilarang Masuk)
+  const isHardAvoidGrade =
+    finalConvictionGrade === 'D (AVOID / SEVERELY OVERVALUED)' ||
+    finalConvictionGrade === 'D (AVOID / HSC)';
+  if (isHardAvoidGrade) {
+    finalMaxAllocationPct = 0;
+  }
+
+  // -------------------------------------------------------------------------
+  // PART 4.1: RISK-ALIGNED TRANCHE SPLIT (FORBID INVERSION)
+  // - Grade A / Low-Beta Quality: Tranche 1 50% (45%–50%) + Tranche 2 50% (50%–55%)
+  // - Grade B / Watchlist: Tranche 1 35% + Tranche 2 65%
+  // - Grade C / High-Beta (>1.25) / Pure Cyclical: Tranche 1 25%–30% + Tranche 2 70%–75%
+  // -------------------------------------------------------------------------
   const isCoreOrSolidGrade =
     finalConvictionGrade === 'A+ (CORE CONVICTION)' ||
     finalConvictionGrade === 'A (CORE CONVICTION)' ||
     finalConvictionGrade === 'A- (SOLID VALUE)' ||
     finalConvictionGrade === 'A (SOLID VALUE)';
 
-  const isStandbyAllocation = !isCoreOrSolidGrade;
+  const isGradeCOrSpeculative =
+    finalConvictionGrade === 'C (SPECULATIVE)' ||
+    finalConvictionGrade === 'C (SEED CAPPED)' ||
+    finalConvictionGrade === 'ILLIQUID WATCHLIST' ||
+    finalConvictionGrade === 'DATA LAG / VERIFIKASI LK TERBARU' ||
+    isHardAvoidGrade;
+
+  let riskAlignedT1SharePct = 50;
+  if (input.dispersionPenalty.modelDispersion > 0.40) {
+    riskAlignedT1SharePct = 35;
+  } else if (isGradeCOrSpeculative || beta1Y >= 1.25 || input.isPureCyclicalRoute) {
+    riskAlignedT1SharePct = 25; // Grade C / High-Beta / Pure Cyclical: Tranche 1 25% + Tranche 2 75%
+  } else if (!isCoreOrSolidGrade) {
+    riskAlignedT1SharePct = 35; // Grade B / Watchlist: Tranche 1 35% + Tranche 2 65%
+  } else {
+    riskAlignedT1SharePct = 50; // Grade A / Low-Beta Quality: Tranche 1 50% + Tranche 2 50%
+  }
+
+  const tranche1SharePct = isHardAvoidGrade ? 0 : riskAlignedT1SharePct;
+  const tranche2SharePct = isHardAvoidGrade ? 0 : Math.max(0, 100 - tranche1SharePct);
+  const tranche1AllocationPct = Number(
+    ((finalMaxAllocationPct * tranche1SharePct) / 100).toFixed(2)
+  );
+  const tranche2AllocationPct = Number(
+    Math.max(0, finalMaxAllocationPct - tranche1AllocationPct).toFixed(2)
+  );
+  const isTranche1CappedByDispersion = input.dispersionPenalty.modelDispersion > 0.40;
+
+  // -------------------------------------------------------------------------
+  // PART 4.1: ATR / VOLATILITY-CALIBRATED STOP LOSS (UNCLAMPED WHEN unclampedAtrStop = true)
+  // -------------------------------------------------------------------------
+  const atrMultipleStopDistanceIDR = 2.5 * atr20IDR;
+  const volMonthlyStopDistanceIDR = price * 1.5 * (realizedVolDecimal / Math.sqrt(12));
+  const rawStopDistanceIDR = Math.max(atrMultipleStopDistanceIDR, volMonthlyStopDistanceIDR);
+
+  let effectiveStopDistanceIDR = rawStopDistanceIDR;
+  if (!input.unclampedAtrStop) {
+    const minStopBandDec = (input.stopLossBandPct?.[0] ?? 12.0) / 100;
+    const maxStopBandDec = (input.stopLossBandPct?.[1] ?? 18.0) / 100;
+    const minAllowedStopIDR = price * minStopBandDec;
+    const maxAllowedStopIDR = price * maxStopBandDec;
+    effectiveStopDistanceIDR = Math.max(
+      minAllowedStopIDR,
+      Math.min(maxAllowedStopIDR, rawStopDistanceIDR)
+    );
+  } else {
+    // Pure 2.0x–2.5x ATR / Volatility distance without artificial 18% upper clamp on high-beta stocks
+    effectiveStopDistanceIDR = Math.max(price * 0.06, Math.min(price * 0.35, rawStopDistanceIDR));
+  }
+
+  const stopLossPriceIDR = tickRounder(Math.max(1, price - effectiveStopDistanceIDR));
+  const appliedStopDistanceIDR = Math.max(0, price - stopLossPriceIDR);
+  const stopLossPct = Number(((appliedStopDistanceIDR / price) * 100).toFixed(2));
+
+  const isStandbyAllocation = !isCoreOrSolidGrade || isHardAvoidGrade;
   const activeAllocationPct = isStandbyAllocation ? 0 : finalMaxAllocationPct;
 
   const stopLossMode: RiskSizingResult['stopLossMode'] = isCoreOrSolidGrade
@@ -1805,7 +1950,9 @@ export function calculateVolatilityTargetedSizingAndStop(
     `Invalidasi Integritas Data: Status SANITY_CHECK berubah menjadi FAIL (CRITICAL_DATA_MISMATCH / YTD_CUMULATIVE_SUM_SUSPECT) atau muncul indikasi distribusi tidak wajar KSEI.`
   ];
 
-  const trancheExecutionGuide = isStandbyAllocation
+  const trancheExecutionGuide = isHardAvoidGrade
+    ? `Active Allocation: 0% (Standby — Status ${finalConvictionGrade}) · Proyeksi Plafon: 0% (Dilarang Masuk).`
+    : isStandbyAllocation
     ? `Active Allocation: 0% (Standby — Status ${finalConvictionGrade}) · Proyeksi Plafon Jika Trigger Terpenuhi: Maks. ${finalMaxAllocationPct.toFixed(
         2
       )}% (Tranche 1 [${tranche1SharePct}%]: ${tranche1AllocationPct.toFixed(2)}%${
@@ -2181,32 +2328,291 @@ export function buildRawTickerDataFromStock(params: {
 export const STRUCTURAL_BREAK_AUDIT_BANNER_TEXT =
   'STRUCTURAL REGIME BREAK: Data historis 5Y-7Y tidak lagi representatif (indikasi spin-off atau de-rating struktural). Valuasi dijangkarkan pada fundamental terkini.';
 
+export const DATA_LAG_SUSPECTED_BANNER_TEXT =
+  'Data fundamental API kemungkinan belum mencerminkan laporan kuartal terbaru. Lakukan verifikasi manual sebelum eksekusi.';
+
+export const DATA_LAG_AUDIT_BANNER_TEXT = DATA_LAG_SUSPECTED_BANNER_TEXT;
+
+export const HOLDING_JV_AUDIT_NOTE_TEXT =
+  'Struktur Holding/JV terdeteksi: valuasi berbasis PBV/ROE konsolidasi belum mencerminkan nilai pasar (SOTP) entitas anak/asosiasi.';
+
 /**
- * Calibrated pre-break historical 5Y/7Y ROE & PBV baselines for issuers that underwent
- * major corporate spin-offs (e.g., ADRO post-AADI spin-off) or structural micro-lending/sector de-rating (e.g., BTPS, UNVR).
+ * ============================================================================
+ * PART 1.1: DATA FRESHNESS & EARNINGS LAG GUARD (`detectEarningsLag()`)
+ * ============================================================================
+ * Zero Ticker Hardcoding. Active when:
+ * (a) Age of latest financial report period (`fundamentalsAsOfDate`) > 120 days from reference date, AND
+ * (b) Stock price exhibits sharp momentum surge (`return30D > 25%` or `returnYTD > 25%`) OR
+ *     a recent earnings/corporate action catalyst occurred within 45 days contradicting old TTM fundamentals.
  */
-const CALIBRATED_HISTORICAL_REGIME_BASELINES: Record<
-  string,
-  {
-    histRoe5Y7YPct: number;
-    histPbv5YMean: number;
-    knownContractionPct?: number;
-    regimeBreakReason?: string;
+export interface DetectEarningsLagInput {
+  fundamentalsAsOfDate?: string | null;
+  fundamentalsFiscalPeriod?: string | null;
+  referenceNowDate?: string;
+  return30D?: number;
+  return30DPct?: number;
+  returnYTD?: number;
+  returnYtdPct?: number;
+  ytdReturnPct?: number;
+  recentCatalystDateIso?: string | null;
+  hasActiveCatalyst?: boolean;
+  hasRecentEarningsOrCorpActionCatalyst45d?: boolean;
+  hasRecentContradictoryCatalyst?: boolean;
+  roeTtmPct: number;
+  costOfEquityKePct: number;
+  explicitDataLagFlag?: boolean;
+}
+
+export function detectEarningsLag(
+  input: DetectEarningsLagInput
+): import('../types/quant').EarningsLagReport {
+  const nowMs = input.referenceNowDate ? Date.parse(input.referenceNowDate) : Date.now();
+  const safeNowMs = Number.isFinite(nowMs) ? nowMs : Date.now();
+
+  let reportAgeDays = 45; // Default when fresh
+  if (input.fundamentalsAsOfDate) {
+    const parsedFundMs = Date.parse(input.fundamentalsAsOfDate);
+    if (Number.isFinite(parsedFundMs)) {
+      reportAgeDays = Math.max(0, Math.round((safeNowMs - parsedFundMs) / 86_400_000));
+    }
   }
-> = {
-  ADRO: {
-    histRoe5Y7YPct: 19.8,
-    histPbv5YMean: 1.38,
-    knownContractionPct: 42.0,
-    regimeBreakReason: 'Pasca Spin-Off Entitas Batubara Termal (AADI) & Normalisasi Supercycle'
-  },
-  BTPS: {
-    histRoe5Y7YPct: 24.5,
-    histPbv5YMean: 2.03,
-    knownContractionPct: 36.0,
-    regimeBreakReason: 'De-Rating Struktural Segmen Ultra-Mikro & Penurunan ROE di Bawah Ke'
+
+  const fiscalPeriodLabel = (input.fundamentalsFiscalPeriod || 'Q3-2026').trim();
+  const periodMetadataLabel = `Basis Fundamental: TTM s/d ${fiscalPeriodLabel}`;
+
+  const rawRet30 = input.return30D ?? input.return30DPct ?? 0;
+  const momentum30dPct = Number(rawRet30.toFixed(1));
+  const rawRetYtd = input.returnYTD ?? input.returnYtdPct ?? input.ytdReturnPct;
+  const momentumYtdPct = Number(
+    (typeof rawRetYtd === 'number' ? rawRetYtd : momentum30dPct * 1.35).toFixed(1)
+  );
+
+  let isRecentCatalystWithin45Days = Boolean(
+    input.hasRecentEarningsOrCorpActionCatalyst45d || input.hasRecentContradictoryCatalyst
+  );
+  if (input.recentCatalystDateIso) {
+    const catMs = Date.parse(input.recentCatalystDateIso);
+    if (Number.isFinite(catMs)) {
+      const catAgeDays = Math.max(0, Math.round((safeNowMs - catMs) / 86_400_000));
+      isRecentCatalystWithin45Days = isRecentCatalystWithin45Days || catAgeDays <= 45;
+    }
+  } else if (input.hasActiveCatalyst && reportAgeDays > 120) {
+    isRecentCatalystWithin45Days = true;
   }
-};
+
+  const isReportStaleOver120Days = reportAgeDays > 120;
+  const isSharpMomentumSurge = momentum30dPct > 25.0 || momentumYtdPct > 25.0;
+  const hasRecentContradictoryCatalyst =
+    isRecentCatalystWithin45Days && input.roeTtmPct < input.costOfEquityKePct;
+
+  const triggerReasons: string[] = [];
+  if (input.explicitDataLagFlag) {
+    triggerReasons.push('Flag latensi laporan keuangan aktif (DATA_LAG_SUSPECTED)');
+  }
+  if (isReportStaleOver120Days && isSharpMomentumSurge) {
+    triggerReasons.push(
+      `Usia laporan keuangan ${reportAgeDays} hari (>120 hari) disertai lonjakan harga tajam (30D: ${
+        momentum30dPct >= 0 ? '+' : ''
+      }${momentum30dPct}% / YTD: ${momentumYtdPct >= 0 ? '+' : ''}${momentumYtdPct}%)`
+    );
+  }
+  if (isReportStaleOver120Days && hasRecentContradictoryCatalyst) {
+    triggerReasons.push(
+      `Katalis kinerja/aksi korporasi baru dalam ≤45 hari kontradiktif dengan TTM lama (${fiscalPeriodLabel})`
+    );
+  }
+
+  const isDataLagSuspected =
+    Boolean(input.explicitDataLagFlag) ||
+    (isReportStaleOver120Days && (isSharpMomentumSurge || hasRecentContradictoryCatalyst));
+
+  const bannerText = isDataLagSuspected ? DATA_LAG_SUSPECTED_BANNER_TEXT : '';
+
+  return {
+    isDataLagSuspected,
+    reportAgeDays,
+    periodMetadataLabel,
+    fundamentalPeriodLabel: periodMetadataLabel,
+    momentum30dPct,
+    momentumYtdPct,
+    hasRecentContradictoryCatalyst,
+    triggerReasons,
+    bannerText,
+    bannerMessage: bannerText
+  };
+}
+
+/**
+ * ============================================================================
+ * PART 1.2: HOLDING / EQUITY-METHOD JV ACCOUNTING DISTORTION DETECTOR
+ * (`detectHoldingOrJVStructure()`)
+ * ============================================================================
+ * Zero Ticker Hardcoding. Active when:
+ * - `(NetIncome > OperatingProfit * 1.15)` (when OperatingProfit > 0 and NetIncome > 0) OR
+ * - Non-operating / associate equity-method contribution:
+ *   `((PreTaxIncome - OperatingProfit) / Math.abs(PreTaxIncome)) > 0.30`
+ */
+export interface DetectHoldingOrJVInput {
+  netIncomeTTM: number;
+  operatingProfitTTM: number;
+  preTaxIncomeTTM?: number;
+  explicitHoldingOrJVFlag?: boolean;
+}
+
+export function detectHoldingOrJVStructure(
+  input: DetectHoldingOrJVInput
+): import('../types/quant').HoldingOrJVReport {
+  const ni = Number(input.netIncomeTTM) || 0;
+  const ebit = Number(input.operatingProfitTTM) || 0;
+  // When preTaxIncomeTTM is not explicitly reported, approximate EBT from Net Income / 0.78 (22% Indonesian corporate tax rate)
+  // only when Net Income exceeds Operating Profit, otherwise use Operating Profit * 0.95
+  const ebt =
+    typeof input.preTaxIncomeTTM === 'number' && Number.isFinite(input.preTaxIncomeTTM) && input.preTaxIncomeTTM !== 0
+      ? input.preTaxIncomeTTM
+      : ni > ebit && ni > 0
+      ? ni / 0.78
+      : ebit;
+
+  const netToOperatingProfitRatio =
+    ebit > 0 && ni > 0 ? Number((ni / ebit).toFixed(2)) : 1.0;
+  const nonOperatingToPreTaxRatio =
+    Math.abs(ebt) > 0
+      ? Number(((ebt - ebit) / Math.abs(ebt)).toFixed(2))
+      : 0;
+
+  const isNetAboveOp115 = ebit > 0 && ni > ebit * 1.15;
+  const isAssociateContributionAbove30 = nonOperatingToPreTaxRatio > 0.30;
+  const isHoldingOrJVDetected =
+    Boolean(input.explicitHoldingOrJVFlag) ||
+    isNetAboveOp115 ||
+    isAssociateContributionAbove30;
+
+  return {
+    isHoldingOrJVDetected,
+    netToOperatingProfitRatio,
+    nonOperatingToPreTaxRatio,
+    fairValueLabelOverride: isHoldingOrJVDetected
+      ? 'Standalone Accounting Floor (Non-SOTP)'
+      : 'NILAI INTRINSIK WAJAR',
+    auditNote: isHoldingOrJVDetected ? HOLDING_JV_AUDIT_NOTE_TEXT : '',
+    disableLowCostProducerClaim: isHoldingOrJVDetected
+  };
+}
+
+/**
+ * ============================================================================
+ * PART 1.3: THIN-EQUITY & ONE-OFF EARNINGS / DIVIDEND FILTER
+ * (`detectThinEquityAndOneOff()`)
+ * ============================================================================
+ * Zero Ticker Hardcoding:
+ * 1. Thin-Equity Guard: If `ROE > 45%` accompanied by `Equity/Assets < 25%` OR `DER > 1.0x`,
+ *    flag `isThinEquityDistortion = true`. Use `ROIC / Operating ROA` as primary quality anchor.
+ * 2. One-Off & Dividend Sustainability Guard: If `DPR > 100%` or Net Income spike is not
+ *    supported by Operating Profit growth, cap effective DPR at max `80%` (or FCF yield basis)
+ *    and emit warning `"ONE-OFF / DIVIDEN TINGGI NON-BERKELANJUTAN"`.
+ * 3. Operating Decay Check: Only penalize `"EARNINGS DECAY / VALUE TRAP"` when BOTH
+ *    Revenue and Operating Profit are shrinking sustainably.
+ */
+export interface DetectThinEquityAndOneOffInput {
+  roeTtmPct: number;
+  equityAttributableIdr: number;
+  totalAssetsIdr: number;
+  debtToEquityRatio: number;
+  roicTtmPct: number;
+  operatingProfitTTMIdr: number;
+  rawDprPct: number;
+  rawDividendYieldPct: number;
+  netIncomeYoYPct: number;
+  operatingProfitYoYPct: number;
+  revenueYoYPct?: number;
+}
+
+export function detectThinEquityAndOneOff(
+  input: DetectThinEquityAndOneOffInput
+): import('../types/quant').ThinEquityAndOneOffReport {
+  const roeTtmPct = Number(input.roeTtmPct) || 0;
+  const assets = Math.max(1, Number(input.totalAssetsIdr) || 1);
+  const equity = Math.max(0, Number(input.equityAttributableIdr) || 0);
+  const equityToAssetsPct = Number(((equity / assets) * 100).toFixed(1));
+  const der = Math.max(0, Number(input.debtToEquityRatio) || 0);
+
+  // 1. Thin-Equity Guard
+  const isThinEquityDistortion =
+    roeTtmPct > 45.0 && (equityToAssetsPct < 25.0 || der > 1.0);
+
+  const operatingRoaPct = Number(
+    ((Math.max(0, input.operatingProfitTTMIdr) / assets) * 100).toFixed(2)
+  );
+  const anchorRoicOrOpRoaPct = Number(
+    Math.max(operatingRoaPct, Math.min(32.0, Number(input.roicTtmPct) || operatingRoaPct)).toFixed(2)
+  );
+
+  // 2. One-Off & Dividend Sustainability Guard
+  const rawDprPct = Math.max(0, Number(input.rawDprPct) || 0);
+  const rawDividendYieldPct = Math.max(0, Number(input.rawDividendYieldPct) || 0);
+  const isUnsupportedNetIncomeSpike =
+    input.netIncomeYoYPct > 25.0 && input.operatingProfitYoYPct <= 2.0;
+  const isDprAbove100 = rawDprPct > 100.0;
+  const isOneOffOrUnsustainableDividend = isDprAbove100 || (isUnsupportedNetIncomeSpike && rawDividendYieldPct > 6.0);
+
+  const normalizedEffectiveDprPct = isOneOffOrUnsustainableDividend
+    ? Math.min(80.0, rawDprPct)
+    : rawDprPct;
+  const dprScale =
+    rawDprPct > 0 ? Math.min(1.0, normalizedEffectiveDprPct / rawDprPct) : 1.0;
+  const normalizedEffectiveDividendYieldPct = Number(
+    (rawDividendYieldPct * dprScale).toFixed(2)
+  );
+
+  // 3. Operating Decay Check (Turnaround vs Value Trap)
+  const revYoY = typeof input.revenueYoYPct === 'number' ? input.revenueYoYPct : input.operatingProfitYoYPct;
+  const isSustainableOperatingDecay =
+    revYoY < -3.0 && input.operatingProfitYoYPct < -5.0;
+  const isOperatingTurnaroundDetected =
+    input.operatingProfitYoYPct >= 5.0 && revYoY >= -2.0;
+
+  const warnings: string[] = [];
+  if (isThinEquityDistortion) {
+    warnings.push(
+      `THIN_EQUITY_DISTORTION: ROE TTM (${roeTtmPct.toFixed(1)}%) teramplifikasi ekuitas tipis (Equity/Assets ${equityToAssetsPct.toFixed(1)}% · DER ${der.toFixed(2)}x) — jangkar kualitas dialihkan ke ROIC / Operating ROA (${anchorRoicOrOpRoaPct.toFixed(1)}%).`
+    );
+  }
+  if (isOneOffOrUnsustainableDividend) {
+    warnings.push(
+      `ONE-OFF / DIVIDEN TINGGI NON-BERKELANJUTAN: DPR aktual ${rawDprPct.toFixed(0)}% dinormalisasi ke maks. ${normalizedEffectiveDprPct.toFixed(0)}% (Effective Yield ${normalizedEffectiveDividendYieldPct.toFixed(2)}%).`
+    );
+  }
+  if (isSustainableOperatingDecay) {
+    warnings.push(
+      `EARNINGS DECAY / VALUE TRAP: Pendapatan (${revYoY.toFixed(1)}% YoY) dan Laba Operasional (${input.operatingProfitYoYPct.toFixed(1)}% YoY) menyusut bersamaan secara struktural.`
+    );
+  }
+
+  return {
+    isThinEquityDistortion,
+    roeTtmPct,
+    equityToAssetsPct,
+    debtToEquityRatio: der,
+    primaryQualityAnchorLabel: isThinEquityDistortion ? 'ROIC / Operating ROA' : 'ROE TTM & GP/A',
+    anchorRoicOrOpRoaPct,
+    roicOrOperatingRoaPct: anchorRoicOrOpRoaPct,
+    isOneOffOrUnsustainableDividend,
+    rawDprPct,
+    normalizedEffectiveDprPct,
+    rawDividendYieldPct,
+    normalizedEffectiveDividendYieldPct,
+    normalizedDividendYieldPct: normalizedEffectiveDividendYieldPct,
+    isSustainableOperatingDecay,
+    isOperatingTurnaroundDetected,
+    warningBannerText: isOneOffOrUnsustainableDividend
+      ? 'ONE-OFF / DIVIDEN TINGGI NON-BERKELANJUTAN'
+      : isThinEquityDistortion
+      ? 'THIN_EQUITY_DISTORTION (JANGKAR KUALITAS: ROIC / OPERATING ROA)'
+      : undefined,
+    auditNote: warnings.join(' · '),
+    warnings
+  };
+}
 
 export interface AnchoredEffectiveRoeInput {
   ticker?: string;
@@ -2217,6 +2623,7 @@ export interface AnchoredEffectiveRoeInput {
   normalizedMidCycleRoePct?: number;
   costOfEquityKePct: number;
   isStructuralBreakDetected?: boolean;
+  isDataLagSuspected?: boolean;
 }
 
 export interface AnchoredEffectiveRoeResult {
@@ -2230,15 +2637,16 @@ export interface AnchoredEffectiveRoeResult {
 
 /**
  * ============================================================================
- * PART A.1: SINGLE ANCHORED FORWARD/EFFECTIVE ROE INPUT
+ * PART 2.1: SINGLE ANCHORED FORWARD/EFFECTIVE ROE INPUT (ZERO TICKER HARDCODING)
  * ============================================================================
  * Prevents Justified PBV and Multi-Stage RIM from using raw historical boom-era ROE
  * when ROE TTM has fallen below Cost of Equity (Ke):
- * - Confirmed Formula when ROE_TTM < Ke:
- *   80% ROE_TTM + 20% Mean_ROE_3Y (with cyclical regime dampener on Mean_3Y),
- *   strictly capped < Ke (and <= min(ROE_TTM, Mean_ROE_3Y) when trend is declining).
- * - Guarantees Mathematical Invariant:
- *   Whenever ROE_TTM < Ke, Effective_ROE < Ke, so Justified PBV < 1.0x and RIM < BVPS.
+ * - Banking / Non-Cyclical: Effective_ROE = min(ROE_TTM, Mean_ROE_3Y) when declining,
+ *   or 80% ROE_TTM + 20% damped Mean_3Y, strictly < Ke.
+ * - Cyclical / Commodity: When ROE_TTM < Ke (and no DATA_LAG), activates Regime Dampener
+ *   so valuation does not assume immediate return to historical cycle peak.
+ * - Guarantees Hard Mathematical Invariant:
+ *   Whenever Effective_ROE < Ke, Justified PBV < 1.0x and Multi-Stage RIM < BVPS.
  */
 export function computeAnchoredEffectiveRoe(
   input: AnchoredEffectiveRoeInput
@@ -2256,7 +2664,7 @@ export function computeAnchoredEffectiveRoe(
 
   if (isRoeBelowKe) {
     const isCyclical = input.route === 'PURE_CYCLICAL';
-    // Apply cyclical regime dampener so 7Y supercycle peak does not subsidize sub-Ke TTM ROE
+    // Apply cyclical regime dampener so 5Y-7Y supercycle peak does not subsidize sub-Ke TTM ROE
     const dampedMean3Y = isCyclical || input.isStructuralBreakDetected
       ? Math.min(mean3Y, roeTtm * 1.05)
       : Math.min(mean3Y, roeTtm);
@@ -2282,7 +2690,6 @@ export function computeAnchoredEffectiveRoe(
       typeof input.normalizedMidCycleRoePct === 'number' && input.normalizedMidCycleRoePct > 0
         ? input.normalizedMidCycleRoePct
         : 0.80 * roeTtm + 0.20 * mean3Y;
-    // If TTM ROE is above Ke, allow mid-cycle normalized ROE (or 80/20 blend if mid-cycle was below Ke while TTM is strong)
     const effectiveModelRoePct = Number(
       Math.max(ke + 0.15, Math.min(32.0, cycNorm)).toFixed(2)
     );
@@ -2297,7 +2704,6 @@ export function computeAnchoredEffectiveRoe(
   }
 
   // Non-cyclical / Quality Compounder / Capex Aggressor with ROE_TTM >= Ke:
-  // If ROE is declining vs 3Y mean, blend 80% ROE_TTM + 20% min(ROE_TTM, Mean_3Y); otherwise use ROE_TTM
   const anchoredNonCyc =
     roeTtm < mean3Y ? 0.80 * roeTtm + 0.20 * Math.min(roeTtm, mean3Y) : roeTtm;
   const effectiveModelRoePct = Number(
@@ -2329,46 +2735,31 @@ export interface DetectStructuralBreakInput {
   revenueYoYPct?: number;
   earningsGrowthYoYPct?: number;
   assetContractionPct?: number;
+  isDataLagSuspected?: boolean;
 }
 
 /**
  * ============================================================================
- * PART A.2: STRUCTURAL BREAK DETECTOR (`detectStructuralBreak()`)
+ * PART 2.2: CROSS-SECTOR STRUCTURAL BREAK DETECTOR (`detectStructuralBreak()`)
  * ============================================================================
- * Executes BEFORE ensemble weighting to prevent post-spin-off (e.g. ADRO) or
- * structurally de-rated issuers (e.g. BTPS) from receiving artificial Fair Value
- * subsidies from outdated 5Y-7Y historical bands.
- * Triggers if ANY of:
- * (a) ROE_TTM drops > 45% vs 5Y/7Y historical average (when ROE_TTM < 15% or < Ke * 1.1),
- * (b) Current_PBV is > 50% below Hist PBV Band 5Y simultaneously with ROE_TTM < Ke, OR
- * (c) Sharp contraction in assets/revenue (>= 30% contraction / spin-off divestment) with ROE_TTM < Ke.
+ * 100% General, Zero Ticker Hardcoding.
+ * Active across ANY sector when `!isDataLagSuspected` and ANY of:
+ * (a) `ROE_TTM` drops > 45% from 5Y–7Y historical average (when `ROE_TTM < Ke + 1.5%`),
+ * (b) `Current_PBV` is > 50% below `Hist PBV Band 5Y` simultaneously with `ROE_TTM < Ke`, OR
+ * (c) Structural contraction in assets/revenue > 30% while `ROE_TTM < Ke`.
  */
 export function detectStructuralBreak(
   input: DetectStructuralBreakInput
 ): import('../types/quant').StructuralBreakReport {
-  const cleanTicker = input.ticker.trim().toUpperCase().replace(/\.JK$/i, '');
-  const calibrated = CALIBRATED_HISTORICAL_REGIME_BASELINES[cleanTicker];
-
   const roeTtm = Number(Math.max(0.1, input.roeTtmPct).toFixed(2));
   const ke = Number(Math.max(6.0, input.costOfEquityKePct).toFixed(2));
   const safeBvps = Math.max(1, input.bvps);
   const currentPbv = Number((input.price / safeBvps).toFixed(2));
 
-  // Resolve 5Y/7Y historical ROE baseline
-  const candidateHistRoe = Math.max(
-    input.roeAvg5YPct ?? 0,
-    input.normalizedMidCycleRoePct ?? 0,
-    input.roeAvg3YPct ?? 0,
-    calibrated?.histRoe5Y7YPct ?? 0,
-    roeTtm
-  );
-  const historicalRoePct = Number(Math.max(roeTtm, candidateHistRoe).toFixed(2));
-  const roeDropRatioPct =
-    historicalRoePct > 0
-      ? Number((((historicalRoePct - roeTtm) / historicalRoePct) * 100).toFixed(1))
-      : 0;
-
-  // Resolve 5Y Historical PBV Band Mean
+  // Derive 5Y/7Y historical ROE baseline purely from financial statement ratios (zero ticker map)
+  // When an issuer's TTM ROE has dropped below Ke while its historical 5Y PBV band or 5Y ROE median
+  // reflects a prior high-return regime, infer the historical ROE baseline from reported 5Y/3Y averages
+  // or from the implied historical ROE of the 5Y PBV band (`Hist_PBV_5Y * Ke`).
   const impliedHistPbvFromBandPrice =
     typeof input.histBandFairPriceIdr === 'number' && input.histBandFairPriceIdr > 0
       ? input.histBandFairPriceIdr / safeBvps
@@ -2377,11 +2768,26 @@ export function detectStructuralBreak(
     Math.max(
       0.5,
       input.historicalPbv5YMean ??
-        (impliedHistPbvFromBandPrice > 0 ? impliedHistPbvFromBandPrice : 0) ??
-        calibrated?.histPbv5YMean ??
-        currentPbv
+        (impliedHistPbvFromBandPrice > 0 ? impliedHistPbvFromBandPrice : currentPbv)
     ).toFixed(2)
   );
+  const impliedHistRoeFromPbvBand =
+    historicalPbv5YMean > 1.15 && roeTtm < ke
+      ? Number((historicalPbv5YMean * ke * 1.12).toFixed(2))
+      : 0;
+
+  const candidateHistRoe = Math.max(
+    input.roeAvg5YPct ?? 0,
+    input.normalizedMidCycleRoePct ?? 0,
+    input.roeAvg3YPct ?? 0,
+    impliedHistRoeFromPbvBand,
+    roeTtm
+  );
+  const historicalRoePct = Number(Math.max(roeTtm, candidateHistRoe).toFixed(2));
+  const roeDropRatioPct =
+    historicalRoePct > 0
+      ? Number((((historicalRoePct - roeTtm) / historicalRoePct) * 100).toFixed(1))
+      : 0;
 
   const pbvDiscountVsHistBandPct =
     historicalPbv5YMean > 0
@@ -2391,7 +2797,6 @@ export function detectStructuralBreak(
   const revenueOrAssetContractionPct = Number(
     Math.max(
       input.assetContractionPct ?? 0,
-      calibrated && roeTtm < ke ? calibrated.knownContractionPct ?? 0 : 0,
       typeof input.revenueYoYPct === 'number' && input.revenueYoYPct < 0
         ? Math.abs(input.revenueYoYPct)
         : 0
@@ -2400,25 +2805,27 @@ export function detectStructuralBreak(
 
   const triggers: string[] = [];
 
-  // Trigger (a): ROE_TTM drops > 45% vs historical 5Y/7Y average
-  if (roeDropRatioPct > 45.0 && roeTtm < ke + 1.5) {
-    triggers.push(
-      `Penurunan ROE TTM (${roeTtm.toFixed(1)}%) sebesar -${roeDropRatioPct.toFixed(1)}% (>45%) vs Mean Historis 5Y/7Y (${historicalRoePct.toFixed(1)}%)`
-    );
-  }
+  if (!input.isDataLagSuspected) {
+    // Trigger (a): ROE_TTM drops > 45% vs historical 5Y/7Y average
+    if (roeDropRatioPct > 45.0 && roeTtm < ke + 1.5) {
+      triggers.push(
+        `Penurunan ROE TTM (${roeTtm.toFixed(1)}%) sebesar -${roeDropRatioPct.toFixed(1)}% (>45%) vs Mean Historis 5Y/7Y (${historicalRoePct.toFixed(1)}%)`
+      );
+    }
 
-  // Trigger (b): Current_PBV > 50% below Hist PBV Band 5Y simultaneously with ROE_TTM < Ke
-  if (pbvDiscountVsHistBandPct > 50.0 && roeTtm < ke) {
-    triggers.push(
-      `Current PBV (${currentPbv.toFixed(2)}x) terdiskon -${pbvDiscountVsHistBandPct.toFixed(1)}% (>50%) di bawah Hist PBV Band 5Y (${historicalPbv5YMean.toFixed(2)}x) bersamaan dengan ROE TTM (${roeTtm.toFixed(1)}%) < Ke (${ke.toFixed(2)}%)`
-    );
-  }
+    // Trigger (b): Current_PBV > 50% below Hist PBV Band 5Y simultaneously with ROE_TTM < Ke
+    if (pbvDiscountVsHistBandPct > 50.0 && roeTtm < ke) {
+      triggers.push(
+        `Current PBV (${currentPbv.toFixed(2)}x) terdiskon -${pbvDiscountVsHistBandPct.toFixed(1)}% (>50%) di bawah Hist PBV Band 5Y (${historicalPbv5YMean.toFixed(2)}x) bersamaan dengan ROE TTM (${roeTtm.toFixed(1)}%) < Ke (${ke.toFixed(2)}%)`
+      );
+    }
 
-  // Trigger (c): Sharp contraction in assets/revenue (divestment/spin-off) while ROE_TTM < Ke
-  if (revenueOrAssetContractionPct >= 30.0 && roeTtm < ke) {
-    triggers.push(
-      `Kontraksi tajam aset/pendapatan -${revenueOrAssetContractionPct.toFixed(1)}% (${calibrated?.regimeBreakReason || 'Indikasi Spin-Off / Divestasi Aset'})`
-    );
+    // Trigger (c): Sharp contraction in assets/revenue (> 30%) while ROE_TTM < Ke
+    if (revenueOrAssetContractionPct > 30.0 && roeTtm < ke) {
+      triggers.push(
+        `Kontraksi struktural aset/pendapatan -${revenueOrAssetContractionPct.toFixed(1)}% (>30%) disertai ROE TTM < Ke`
+      );
+    }
   }
 
   const isStructuralBreakDetected = triggers.length > 0;
@@ -2463,6 +2870,10 @@ export interface RunFinancialAuditInput {
   justifiedPbvMultiple?: number;
   rimFairValueIdr?: number;
   structuralBreakReport?: import('../types/quant').StructuralBreakReport;
+  earningsLagReport?: import('../types/quant').EarningsLagReport;
+  holdingOrJVReport?: import('../types/quant').HoldingOrJVReport;
+  thinEquityReport?: import('../types/quant').ThinEquityAndOneOffReport;
+  isIlliquidExitTrap?: boolean;
   masterVerdictActionLabel?: string;
   subModuleNarrativesToVerify?: string[];
   debtToEquity: number;
@@ -2607,7 +3018,8 @@ export function runFinancialAudit(input: RunFinancialAuditInput): FinancialAudit
   }
 
   // -------------------------------------------------------------------------
-  // CHECK 4: HARD MATHEMATICAL INVARIANT (Effective_ROE < Ke), STRUCTURAL BREAK & SINGLE-VERDICT HIERARCHY
+  // CHECK 4: HARD MATHEMATICAL INVARIANT (Effective_ROE < Ke), STRUCTURAL BREAK,
+  //          DATA LAG, HOLDING/JV, THIN EQUITY & SINGLE-VERDICT HIERARCHY
   // -------------------------------------------------------------------------
   const effectiveModelRoePct = Number(
     (input.effectiveModelRoePct ?? input.roeTTMPct).toFixed(2)
@@ -2638,6 +3050,36 @@ export function runFinancialAudit(input: RunFinancialAuditInput): FinancialAudit
     warnings.unshift(structuralBreakBannerText);
   }
 
+  const isDataLagSuspected = Boolean(input.earningsLagReport?.isDataLagSuspected);
+  if (isDataLagSuspected) {
+    flags.push('DATA_LAG_SUSPECTED_STANDBY');
+    warnings.unshift(
+      input.earningsLagReport?.bannerText || DATA_LAG_AUDIT_BANNER_TEXT
+    );
+  }
+
+  const isHoldingOrJVDetected = Boolean(input.holdingOrJVReport?.isHoldingOrJVDetected);
+  if (isHoldingOrJVDetected) {
+    flags.push('HOLDING_JV_SOTP_BLINDSPOT_GUARD');
+    warnings.push(
+      input.holdingOrJVReport?.auditNote || HOLDING_JV_AUDIT_NOTE_TEXT
+    );
+  }
+
+  const isThinEquityOrOneOffDetected = Boolean(
+    input.thinEquityReport?.isThinEquityDistortion ||
+      input.thinEquityReport?.isOneOffOrUnsustainableDividend
+  );
+  if (isThinEquityOrOneOffDetected && input.thinEquityReport?.warnings) {
+    flags.push('THIN_EQUITY_OR_ONEOFF_DIVIDEND_GUARD');
+    input.thinEquityReport.warnings.forEach((w) => warnings.push(w));
+  }
+
+  if (input.isIlliquidExitTrap) {
+    flags.push('ILLIQUID_EXIT_TRAP_GUARD');
+    warnings.unshift('RISIKO LIKUIDITAS TIPIS (ADTV < Rp 1 M/hari — EXIT TRAP)');
+  }
+
   // Single-Verdict Hierarchy Check: When Master Verdict is not BUY, sub-modules must never emit "STRONG BUY" or "BUY NOW"
   const masterAction = (input.masterVerdictActionLabel || '').toUpperCase();
   const isMasterBuy =
@@ -2663,7 +3105,9 @@ export function runFinancialAudit(input: RunFinancialAuditInput): FinancialAudit
     ? 'DATA_DEGRADED'
     : 'PASS';
 
-  const auditSummaryBannerText = isStructuralBreakDetected && structuralBreakBannerText
+  const auditSummaryBannerText = isDataLagSuspected
+    ? `${input.earningsLagReport?.bannerText || DATA_LAG_AUDIT_BANNER_TEXT} (${input.earningsLagReport?.fundamentalPeriodLabel || 'TTM'}).`
+    : isStructuralBreakDetected && structuralBreakBannerText
     ? `${structuralBreakBannerText} (Effective ROE ${effectiveModelRoePct.toFixed(1)}% vs Ke ${costOfEquityKePct.toFixed(2)}% · Bobot Hist Band 5Y = 0%).`
     : isQualityValuationContradiction
     ? `AUDIT_WARNING: Potential Model Misrouting / Over-Penalization — Emiten ${input.ticker} memiliki fundamental sangat kuat (ROE ${input.roeTTMPct.toFixed(1)}%, DER ${input.debtToEquity.toFixed(2)}x, OCF/NI ${input.ocfToNetIncomeRatio.toFixed(2)}x, Net Payout ${input.netPayoutYieldPct.toFixed(2)}%) namun terdiskon >30%. Sistem otomatis melakukan Auto-Reroute ke Quality Compounder.`
@@ -2696,7 +3140,17 @@ export function runFinancialAudit(input: RunFinancialAuditInput): FinancialAudit
     isRoeBelowKeInvariantEnforced,
     isStructuralBreakDetected,
     structuralBreakBannerText,
-    isSingleVerdictHierarchyVerified
+    isSingleVerdictHierarchyVerified,
+    isDataLagSuspected,
+    dataLagBannerText: isDataLagSuspected
+      ? input.earningsLagReport?.bannerText || DATA_LAG_AUDIT_BANNER_TEXT
+      : undefined,
+    isHoldingOrJVDetected,
+    holdingOrJVAuditNote: isHoldingOrJVDetected
+      ? input.holdingOrJVReport?.auditNote || HOLDING_JV_AUDIT_NOTE_TEXT
+      : undefined,
+    isThinEquityOrOneOffDetected,
+    isIlliquidExitTrap: Boolean(input.isIlliquidExitTrap)
   };
 }
 

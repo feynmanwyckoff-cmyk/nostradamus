@@ -52,7 +52,9 @@ export function executeQuantRimAndStatArbKernel(
   payload: QuantWorkerInputPayload
 ): QuantWorkerOutputPayload {
   const roundToIdxTickWorker = (rawPrice: number): number => {
-    const safe = Math.max(50, Math.round(Number(rawPrice) || 50));
+    const num = Number(rawPrice);
+    if (!Number.isFinite(num) || num <= 0) return 0;
+    const safe = Math.max(1, Math.round(num));
     if (safe < 200) return safe;
     if (safe < 500) return Math.round(safe / 2) * 2;
     if (safe < 2000) return Math.round(safe / 5) * 5;
@@ -166,7 +168,7 @@ export function executeQuantRimAndStatArbKernel(
     (bvps0Idr + pvExplicitResidualIncome + pvTerminalResidualIncome) *
     catalystValuationMultiplier *
     hscDiscountMultiplier;
-  const rimFairValueIdr = roundToIdxTickWorker(Math.max(50, rawRimValue));
+  const rimFairValueIdr = roundToIdxTickWorker(Math.max(1, rawRimValue));
 
   // 2. Post-Corporate Action Calibrated Statistical Arbitrage Pair Regression
   const betaPair = Math.max(0.65, Math.min(1.35, beta1Y / 0.95));
@@ -189,7 +191,7 @@ export function executeQuantRimAndStatArbKernel(
       : 0;
   const rawStatArbTarget =
     0.6 * (spotPriceIdr * (1 + expectedConvergencePct / 100)) + 0.4 * agnosticPeerFairValueIdr;
-  const statArbImpliedTargetIdr = roundToIdxTickWorker(Math.max(50, rawStatArbTarget));
+  const statArbImpliedTargetIdr = roundToIdxTickWorker(Math.max(1, rawStatArbTarget));
 
   // 3. Pure .reduce() Ensemble Aggregator over the 3 displayed comparator prices
   const legs = [
@@ -200,7 +202,7 @@ export function executeQuantRimAndStatArbKernel(
 
   const rawEnsemble = legs.reduce((sum, leg) => sum + leg.priceIdr * leg.weight, 0);
   const ensembleFairValueIdr = roundToIdxTickWorker(
-    Math.max(50, rawEnsemble * hscDiscountMultiplier * ensembleAntiJunkMultiplier)
+    Math.max(1, rawEnsemble * hscDiscountMultiplier * ensembleAntiJunkMultiplier)
   );
   const ensembleFormulaAudit = `(Rp ${sectorSpecificFairValueIdr.toLocaleString('id-ID')} × 45%) + (Rp ${rimFairValueIdr.toLocaleString('id-ID')} × 35%) + (Rp ${statArbImpliedTargetIdr.toLocaleString('id-ID')} × 20%)${
     ensembleAntiJunkMultiplier < 0.999 ? ` × QMJ ${ensembleAntiJunkMultiplier.toFixed(2)}` : ''

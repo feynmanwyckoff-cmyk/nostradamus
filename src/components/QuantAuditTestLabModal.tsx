@@ -9,7 +9,9 @@ import {
 } from 'lucide-react';
 import {
   runInstitutionalGuardrailsUnitTests,
+  runSixArchetypeBeforeAfterVerification,
   runThreeProfileAutoAdaptSimulation,
+  SixArchetypeBeforeAfterRow,
   ThreeProfileAutoAdaptSimulationRow,
   UnitTestCaseResult
 } from '../utils/guardrailsUnitTestSuite';
@@ -34,6 +36,11 @@ export const QuantAuditTestLabModal: React.FC<QuantAuditTestLabModalProps> = ({
   const threeProfileRows: ThreeProfileAutoAdaptSimulationRow[] = useMemo(() => {
     void runCounter;
     return runThreeProfileAutoAdaptSimulation();
+  }, [runCounter]);
+
+  const sixArchetypeRows: SixArchetypeBeforeAfterRow[] = useMemo(() => {
+    void runCounter;
+    return runSixArchetypeBeforeAfterVerification();
   }, [runCounter]);
 
   if (!isOpen) return null;
@@ -63,7 +70,7 @@ export const QuantAuditTestLabModal: React.FC<QuantAuditTestLabModalProps> = ({
             <div>
               <div className="flex items-center gap-2">
                 <span className="font-mono text-[10px] font-bold tracking-wider text-[#D97706] bb-amber uppercase">
-                  NOSTRADAMUS QUANT TERMINAL // INSTITUTIONAL AUDIT LAB
+                  NOSTRADAMUS QUANT TERMINAL // INSTITUTIONAL AUDIT LAB (ZERO TICKER HARDCODING)
                 </span>
                 <span className="rounded border border-[#059669]/40 bg-[#059669]/15 px-2 py-0.5 font-mono text-[10px] font-bold text-[#0D5C46]">
                   {passedTests}/{totalTests} SUITES PASS ({passedAssertions}/{totalAssertions}{' '}
@@ -71,7 +78,7 @@ export const QuantAuditTestLabModal: React.FC<QuantAuditTestLabModalProps> = ({
                 </span>
               </div>
               <h3 className="mt-0.5 text-base font-bold text-[#111315]">
-                Unit Test Verification Suite &amp; 3-Profile Auto-Adapt Sanity Check (P0–P2)
+                Verifikasi 6 Arketipe Lintas Sektor BEI (Before vs After) &amp; Unit Test Suite (P0–P2)
               </h3>
             </div>
           </div>
@@ -121,8 +128,77 @@ export const QuantAuditTestLabModal: React.FC<QuantAuditTestLabModalProps> = ({
           </button>
         </div>
 
-        {/* Test Cases List + 3-Profile Auto-Adapt Verification Table */}
+        {/* Test Cases List + 6-Archetype Before vs After Matrix + 3-Profile Auto-Adapt Verification Table */}
         <div className="flex-1 space-y-4 overflow-y-auto p-5 table-scroll-container">
+          {/* 6-Archetype Before vs After Comparison Matrix */}
+          <div className="rounded-lg border border-[#D97706]/50 bg-[#FFFFFF] p-4 shadow-2xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E4E2DD] pb-2.5">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="rounded border border-[#D97706]/45 bg-[#D97706]/15 px-2 py-0.5 font-mono text-[10px] font-bold text-[#D97706] bb-amber">
+                    MATRIKS VERIFIKASI 6 ARKETIPE SEKTOR BEI (BEFORE VS AFTER REFACTOR)
+                  </span>
+                  <span className="font-mono text-xs font-bold text-[#111315]">
+                    100% General · Zero Ticker Hardcoding · Invarian ROE &lt; Ke · Data Lag · SOTP JV · Thin-Equity · ADTV &lt; Rp 1M
+                  </span>
+                </div>
+                <p className="mt-1 text-xs text-neutral-600">
+                  Pengujian otomatis terhadap 6 profil struktur laporan keuangan dan mikrostruktur BEI tanpa satu pun hardcode kode saham.
+                </p>
+              </div>
+              <span className="inline-flex items-center gap-1 rounded border border-[#059669]/45 bg-[#059669]/15 px-2.5 py-0.5 font-mono text-[11px] font-bold text-[#0D5C46]">
+                <ShieldCheck className="h-3.5 w-3.5 text-[#0D5C46]" />
+                {sixArchetypeRows.filter((r) => r.passed).length}/{sixArchetypeRows.length} ARKETIPE PASS
+              </span>
+            </div>
+
+            <div className="mt-3 overflow-x-auto">
+              <table className="w-full border-collapse text-left font-mono text-[11px]">
+                <thead>
+                  <tr className="border-b border-[#E4E2DD] bg-[#FAF9F6] text-[10px] font-bold text-neutral-600 uppercase">
+                    <th className="px-2.5 py-2">Arketipe &amp; Profil Rasio</th>
+                    <th className="px-2.5 py-2">Invarian &amp; Guardrail yang Diuji</th>
+                    <th className="px-2.5 py-2">Perilaku Sebelum (Before)</th>
+                    <th className="px-2.5 py-2">Perilaku Sesudah (After)</th>
+                    <th className="px-2.5 py-2">Vonis &amp; Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E4E2DD]">
+                  {sixArchetypeRows.map((row) => (
+                    <tr key={row.archetypeId}>
+                      <td className="px-2.5 py-2 align-top">
+                        <div className="font-bold text-[#111315]">
+                          {row.archetypeId} · {row.archetypeTitle}
+                        </div>
+                        <div className="text-[10px] text-neutral-500">{row.sampleProfileLabel}</div>
+                      </td>
+                      <td className="px-2.5 py-2 align-top text-[10.5px] text-[#111315]">
+                        {row.keyInvariantChecked}
+                      </td>
+                      <td className="px-2.5 py-2 align-top text-[10px] text-[#9E2A2B]">
+                        {row.beforeBehavior}
+                      </td>
+                      <td className="px-2.5 py-2 align-top text-[10.5px] font-semibold text-[#0D5C46]">
+                        {row.afterBehavior}
+                      </td>
+                      <td className="px-2.5 py-2 align-top">
+                        <span
+                          className={`inline-block rounded border px-1.5 py-0.5 text-[10px] font-bold ${
+                            row.passed
+                              ? 'border-[#059669]/45 bg-[#059669]/15 text-[#0D5C46]'
+                              : 'border-[#E11D48]/45 bg-[#E11D48]/15 text-[#9E2A2B]'
+                          }`}
+                        >
+                          {row.passed ? 'PASS' : 'FAIL'} · {row.verdictAndGrade}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
           {/* 3-Profile Auto-Adapt Verification Matrix */}
           <div className="rounded-lg border border-[#059669]/45 bg-[#FFFFFF] p-4 shadow-2xs">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E4E2DD] pb-2.5">

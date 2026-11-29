@@ -196,6 +196,36 @@ export interface StockMetrics {
   casaPct?: number;                    // Current Account Saving Account Ratio (%)
   costOfCreditPct?: number;            // Cost of Credit (%)
   userSectorArchetypeOverride?: import('../config/sectorProfiles').SectorArchetypeId;
+  // PART 1–4: Data Lag, Holding/JV, Thin-Equity, Liquidity Exit-Trap & Synchronized Screener Verdict SSOT
+  preTaxIncomeTTMIdr?: number;         // Pre-Tax Income (EBT) TTM (IDR) for Holding/JV equity-method detection
+  revenueGrowthYoYPct?: number;        // YoY Revenue growth (%) for sustainable Operating Decay vs Turnaround check
+  officialFreeFloatPct?: number;       // Official BEI Free Float (%) — distinct from KSEI Top-10 custodian concentration
+  recentCatalystDateIso?: string;      // ISO date of latest earnings release / corporate action within 45 days
+  isDataLagSuspected?: boolean;        // True when report age > 120d AND strong momentum/catalyst contradicts old TTM
+  isHoldingOrJVStructure?: boolean;    // True when NetIncome > OperatingProfit*1.15 or Associate/Non-Op > 30%
+  isThinEquityDistortion?: boolean;    // True when ROE > 45% accompanied by Equity/Assets < 25% or DER > 1.0x
+  isOneOffDividendWarning?: boolean;   // True when DPR > 100% or Net Income spike unsupported by Operating Profit
+  isIlliquidExitTrap?: boolean;        // True when ADTV 20D < Rp 1 Billion OR officialFreeFloatPct < 7.5%
+  isReverseSplitFlagged?: boolean;     // True when corporate action is a Reverse Split (never green CATALYST ACTIVE)
+  isReverseSplitDetected?: boolean;    // Alias for isReverseSplitFlagged
+  reverseSplitWarningLabel?: string;   // Yellow warning badge: "REVERSE SPLIT — CEK RISIKO LIKUIDITAS"
+  isMomentumOvervaluedRisk?: boolean;  // True when catalyst occurs with Downside < -15% or Grade C/D
+  momentumOvervaluedWarningLabel?: string; // Red/Amber warning when catalyst occurs with Downside < -15% or Grade C/D
+  liquidityTrapWarningLabel?: string;  // Warning label for ADTV < Rp 1B exit trap
+  ytdReturn?: number;                  // Year-to-date return (%)
+  screenerVerdictCategory?:
+    | 'BUY'
+    | 'WATCHLIST'
+    | 'FAIR'
+    | 'DATA LAG'
+    | 'SPECULATIVE'
+    | 'ILLIQUID WATCHLIST'
+    | 'AVOID';
+  screenerVerdictLabel?: string;       // Synchronized 1:1 with Deep Inspect final verdict + Upside/Downside %
+  screenerUpsideDownsidePct?: number;  // Real Upside/Downside % vs Ensemble Fair Value
+  screenerFairValueIdr?: number;       // Real Ensemble Fair Value IDR
+  screenerIntrinsicValueIdr?: number;  // Alias for screenerFairValueIdr
+  finalConvictionScore?: number;       // Synchronized 0-100 conviction score
 }
 
 export type RecommendationDecisionState =
@@ -455,7 +485,10 @@ export interface JoeliardiOosEvaluation {
     | 'B (WATCHLIST / HOLD)'
     | 'C (SEED CAPPED)'
     | 'C (SPECULATIVE)'
+    | 'D (AVOID / SEVERELY OVERVALUED)'
     | 'D (AVOID / HSC)'
+    | 'DATA LAG / VERIFIKASI LK TERBARU'
+    | 'ILLIQUID WATCHLIST'
     | 'DATA_AUDIT_REQUIRED';
   compactHeaderGradeBadge?: string; // Unified single grade string: e.g. 'A+ (CORE CONVICTION) · SKOR 90/100'
   compactHeaderDataBadge?: string;  // 'DATA: WORKER' | 'DATA: FRESH' | 'DATA: OVERRIDE' | 'DATA: PROXY' | 'DATA: SEED WARN'
@@ -485,10 +518,24 @@ export interface JoeliardiOosEvaluation {
   // FASE 2: SINGLE SOURCE OF TRUTH SECTOR CLASSIFICATION & PROFILE
   sectorClassification?: import('../utils/sectorClassifier').SectorClassificationResult;
   isQualityCompounderOverride?: boolean;
-  // ANCHORED EFFECTIVE ROE & STRUCTURAL BREAK DETECTOR
+  // ANCHORED EFFECTIVE ROE, STRUCTURAL BREAK, EARNINGS LAG, HOLDING/JV & THIN-EQUITY DETECTORS
   effectiveModelRoePct?: number;
   impliedFairPbvAtIntrinsic?: number;
   structuralBreakReport?: StructuralBreakReport;
+  earningsLagReport?: EarningsLagReport;
+  holdingOrJVReport?: HoldingOrJVReport;
+  thinEquityReport?: ThinEquityAndOneOffReport;
+  fundamentalPeriodMetadataLabel?: string; // e.g., "Basis Fundamental: TTM s/d Q2-2026"
+  fairValueCardTitleOverride?: string;     // e.g., "Standalone Accounting Floor (Non-SOTP)" when Holding/JV detected
+  priceValuationZoneLabel?: 'DISKON / UNDERVALUED' | 'TERDISKON / UNDERVALUED' | 'WAJAR / FAIRLY VALUED' | 'MAHAL / PREMIUM';
+  isIlliquidExitTrap?: boolean;
+  illiquidExitTrapWarning?: string;
+  illiquidWarningBannerText?: string;
+  liquidityTrapWarningLabel?: string;
+  isReverseSplitDetected?: boolean;
+  reverseSplitWarningLabel?: string;
+  screenerVerdictCategory?: StockMetrics['screenerVerdictCategory'];
+  screenerVerdictLabel?: string;
   // PRE-RENDER FINANCIAL AUDITOR REPORT (runFinancialAudit)
   financialAuditReport?: FinancialAuditReport;
   // FASE 1: IMMUTABLE SINGLE SOURCE OF TRUTH (SSOT) DECISION OBJECT
@@ -506,7 +553,54 @@ export type FinancialAuditFlag =
   | 'STATARB_NO_FUNDAMENTAL_PEER'
   | 'STRUCTURAL_REGIME_BREAK_DETECTED'
   | 'ROE_BELOW_KE_INVARIANT_ENFORCED'
-  | 'SINGLE_VERDICT_HIERARCHY_VERIFIED';
+  | 'SINGLE_VERDICT_HIERARCHY_VERIFIED'
+  | 'DATA_LAG_SUSPECTED_STANDBY'
+  | 'HOLDING_JV_SOTP_BLINDSPOT_GUARD'
+  | 'THIN_EQUITY_OR_ONEOFF_DIVIDEND_GUARD'
+  | 'ILLIQUID_EXIT_TRAP_GUARD';
+
+export interface EarningsLagReport {
+  isDataLagSuspected: boolean;
+  reportAgeDays: number;
+  periodMetadataLabel: string; // e.g., "Basis Fundamental: TTM s/d Q2-2026"
+  fundamentalPeriodLabel?: string; // Alias for periodMetadataLabel
+  momentum30dPct: number;
+  momentumYtdPct: number;
+  hasRecentContradictoryCatalyst: boolean;
+  triggerReasons: string[];
+  bannerText: string;
+  bannerMessage?: string; // Alias for bannerText
+}
+
+export interface HoldingOrJVReport {
+  isHoldingOrJVDetected: boolean;
+  netToOperatingProfitRatio: number;
+  nonOperatingToPreTaxRatio: number;
+  fairValueLabelOverride: string; // "Standalone Accounting Floor (Non-SOTP)"
+  auditNote: string;
+  disableLowCostProducerClaim: boolean;
+}
+
+export interface ThinEquityAndOneOffReport {
+  isThinEquityDistortion: boolean;
+  roeTtmPct: number;
+  equityToAssetsPct: number;
+  debtToEquityRatio: number;
+  primaryQualityAnchorLabel: string; // "ROIC / Operating ROA" when thin-equity distortion is active
+  anchorRoicOrOpRoaPct: number;
+  roicOrOperatingRoaPct: number;
+  isOneOffOrUnsustainableDividend: boolean;
+  rawDprPct: number;
+  normalizedEffectiveDprPct: number;
+  rawDividendYieldPct: number;
+  normalizedEffectiveDividendYieldPct: number;
+  normalizedDividendYieldPct: number;
+  isSustainableOperatingDecay: boolean; // True ONLY when BOTH Revenue AND Operating Profit are shrinking sustainably
+  isOperatingTurnaroundDetected: boolean;
+  warningBannerText?: string;
+  auditNote?: string;
+  warnings: string[];
+}
 
 export interface StructuralBreakReport {
   isStructuralBreakDetected: boolean;
@@ -552,6 +646,15 @@ export interface FinancialAuditReport {
   isStructuralBreakDetected?: boolean;
   structuralBreakBannerText?: string;
   isSingleVerdictHierarchyVerified?: boolean;
+  // Check 5: Data Lag, Holding/JV & Thin-Equity / One-Off Dividend Audit
+  isDataLagSuspected?: boolean;
+  dataLagBannerText?: string;
+  isHoldingOrJVDetected?: boolean;
+  holdingOrJVAuditNote?: string;
+  isThinEquityDistortion?: boolean;
+  isOneOffDividendNormalized?: boolean;
+  isThinEquityOrOneOffDetected?: boolean;
+  isIlliquidExitTrap?: boolean;
 }
 
 /**
@@ -954,7 +1057,10 @@ export interface RiskSizingResult {
     | 'B (WATCHLIST / HOLD)'
     | 'C (SEED CAPPED)'
     | 'C (SPECULATIVE)'
+    | 'D (AVOID / SEVERELY OVERVALUED)'
     | 'D (AVOID / HSC)'
+    | 'DATA LAG / VERIFIKASI LK TERBARU'
+    | 'ILLIQUID WATCHLIST'
     | 'DATA_AUDIT_REQUIRED';
   penaltyReasons: string[];
 }

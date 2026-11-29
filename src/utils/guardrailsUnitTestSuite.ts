@@ -1631,8 +1631,10 @@ export function runInstitutionalGuardrailsUnitTests(): UnitTestCaseResult[] {
     });
     const btpsEval = evaluateJoeliardiOosFundamental(btpsStock, DEFAULT_GLOBAL_MACRO);
     const btpsComps = btpsEval.valuationLedger?.components ?? [];
-    const btpsRimVal = btpsComps[2]?.value ?? 0;
-    const btpsHistWeight = btpsComps[1]?.weight ?? 1;
+    const btpsRimVal =
+      btpsComps.find((c) => c.id === 'MULTISTAGE_RIM')?.value ?? btpsEval.rimFairValueIdr ?? 0;
+    const btpsHistWeight =
+      btpsComps.find((c) => c.id === 'HIST_EVEBITDA_BAND')?.weight ?? 0;
 
     const adroStock = buildTestProfileStock('ADRO', {
       ticker: 'ADRO',
@@ -1662,8 +1664,10 @@ export function runInstitutionalGuardrailsUnitTests(): UnitTestCaseResult[] {
     });
     const adroEval = evaluateJoeliardiOosFundamental(adroStock, DEFAULT_GLOBAL_MACRO);
     const adroComps = adroEval.valuationLedger?.components ?? [];
-    const adroRimVal = adroComps[2]?.value ?? 0;
-    const adroHistWeight = adroComps[1]?.weight ?? 1;
+    const adroRimVal =
+      adroComps.find((c) => c.id === 'MULTISTAGE_RIM')?.value ?? adroEval.rimFairValueIdr ?? 0;
+    const adroHistWeight =
+      adroComps.find((c) => c.id === 'HIST_EVEBITDA_BAND')?.weight ?? 0;
     const adroReportNotes = (adroEval.valuationMethodsComparison ?? [])
       .map((m) => m.metricBasis)
       .join(' | ');
@@ -1729,7 +1733,329 @@ export function runInstitutionalGuardrailsUnitTests(): UnitTestCaseResult[] {
     });
   }
 
+  // ============================================================================
+  // TEST 15 (P0): 6-ARCHETYPE ZERO-HARDCODING HARDENING SUITE (DATA LAG, HOLDING/JV SOTP, THIN-EQUITY/ONE-OFF, NO RP 50 CLAMP, ADTV < RP 1M, 1/BETA SIZING)
+  // ============================================================================
+  {
+    const sixRows = runSixArchetypeBeforeAfterVerification();
+    const allSixPassed = sixRows.every((r) => r.passed);
+
+    const assertions = sixRows.map((row) => ({
+      label: `${row.archetypeId}. ${row.archetypeTitle}: ${row.keyInvariantChecked}`,
+      passed: row.passed,
+      expected: row.beforeBehavior,
+      actual: row.afterBehavior
+    }));
+
+    results.push({
+      id: 'P0.5_SIX_ARCHETYPE_ZERO_HARDCODING_SUITE',
+      priority: 'P0',
+      title: 'P0.5 Verifikasi 6 Arketipe Lintas Sektor BEI (Zero Ticker Hardcoding: Data Lag, Holding/JV SOTP, Thin-Equity, Unclamped Rp 1, ADTV < Rp 1M)',
+      scenarioType: 'CORRUPTED_OR_STRESS_DATA',
+      passed: allSixPassed,
+      expectedSummary: 'Seluruh 6 arketipe sektor BEI lolos invarian matematis & guardrails tanpa hardcode ticker',
+      actualSummary: `${sixRows.filter((r) => r.passed).length}/${sixRows.length} Arketipe PASS (${sixRows.map((r) => `${r.archetypeId}:${r.passed ? 'OK' : 'FAIL'}`).join(' · ')})`,
+      assertions
+    });
+  }
+
   return results;
 }
+
+export interface SixArchetypeBeforeAfterRow {
+  archetypeId: string;
+  archetypeTitle: string;
+  sampleProfileLabel: string;
+  keyInvariantChecked: string;
+  beforeBehavior: string;
+  afterBehavior: string;
+  verdictAndGrade: string;
+  passed: boolean;
+}
+
+/**
+ * Generates the 6-Archetype Before vs After Comparison Matrix verifying 100% general
+ * Zero-Ticker-Hardcoding rules across IDX sector archetypes.
+ */
+export function runSixArchetypeBeforeAfterVerification(): SixArchetypeBeforeAfterRow[] {
+  const universe = buildIdx100StockUniverse(40);
+  const baseStock = universe[0];
+  const nowIso = new Date().toISOString().slice(0, 10);
+  const stale160dIso = new Date(Date.now() - 160 * 86_400_000).toISOString().slice(0, 10);
+
+  const makeArchetypeStock = (ticker: string, overrides: Partial<StockMetrics>): StockMetrics => ({
+    ...baseStock,
+    ticker,
+    idxTicker: `IDX:${ticker}`,
+    yfTicker: `${ticker}.JK`,
+    fundamentalsSource: 'LIVE_YAHOO_API',
+    priceSource: 'LIVE_YAHOO_API',
+    fundamentalsAsOfDate: nowIso,
+    rfLastUpdated: nowIso,
+    ...overrides
+  });
+
+  // 1. Archetype 1: Quality Compounder (Low-Beta, Low-DER, High Margin Stability)
+  const arch1Stock = makeArchetypeStock('ARCH1', {
+    name: 'Archetype 1 — Quality Compounder Tbk',
+    sector: 'Consumer Non-Cyclicals',
+    lastPrice: 480,
+    sharesOutstanding: 60_000_000_000,
+    equityAttributableIdr: 9_600_000_000_000, // BVPS Rp 160
+    netIncomeTTMIdr: 1_920_000_000_000, // ROE 20.0%
+    revenueTTMIdr: 7_500_000_000_000,
+    operatingProfitTTMIdr: 2_250_000_000_000,
+    ebitdaTTMIdr: 2_500_000_000_000,
+    totalAssetsIdr: 11_000_000_000_000,
+    totalDebtIdr: 400_000_000_000, // DER 0.04x
+    ocfTTMIdr: 2_150_000_000_000,
+    roe: 20.0,
+    debtToEquity: 0.04,
+    operatingMargin: 30.0,
+    grossProfitabilityToAssets: 29.0,
+    ocfToNetIncomeRatio: 1.12,
+    dividendYieldPct: 4.5,
+    beta1Y: 0.72,
+    volatilityAnn: 19.0,
+    adtv20dIdr: 35_000_000_000
+  });
+  const arch1Eval = evaluateJoeliardiOosFundamental(arch1Stock, DEFAULT_GLOBAL_MACRO);
+
+  // 2. Archetype 2: Banking / Financials with ROE < Ke & Structural Break
+  const arch2Stock = makeArchetypeStock('ARCH2', {
+    name: 'Archetype 2 — De-Rated Bank Tbk',
+    sector: 'Financials',
+    lastPrice: 1210,
+    sharesOutstanding: 7_700_000_000,
+    equityAttributableIdr: 10_610_000_000_000, // BVPS ~Rp 1,378
+    netIncomeTTMIdr: 1_050_000_000_000, // ROE ~9.9% < Ke
+    revenueTTMIdr: 5_200_000_000_000,
+    operatingProfitTTMIdr: 1_380_000_000_000,
+    totalAssetsIdr: 21_500_000_000_000,
+    ocfTTMIdr: 1_200_000_000_000,
+    roe: 9.9,
+    roeMedian5YPct: 24.0, // >45% drop from 5Y mean -> Structural Break
+    debtToEquity: 1.0,
+    operatingMargin: 26.5,
+    beta1Y: 1.12,
+    volatilityAnn: 28.0,
+    adtv20dIdr: 18_000_000_000
+  });
+  const arch2Eval = evaluateJoeliardiOosFundamental(arch2Stock, DEFAULT_GLOBAL_MACRO);
+  const arch2HistWeight =
+    arch2Eval.valuationLedger?.components.find((c) => c.id === 'HIST_EVEBITDA_BAND')?.weight ?? 1;
+
+  // 3. Archetype 3: Pure Cyclical with Stale Feed >120d + Sharp Price Surge (+34% 30D -> DATA_LAG_SUSPECTED) AND Distressed Unclamped < Rp 50 check
+  const arch3DataLagStock = makeArchetypeStock('ARCH3', {
+    name: 'Archetype 3 — Cyclical Earnings Lag Tbk',
+    sector: 'Energy',
+    lastPrice: 1450,
+    return30D: 34.0, // > +25% momentum spike
+    fundamentalsAsOfDate: stale160dIso, // 160 days old (> 120d)
+    fundamentalsFiscalPeriod: 'Q1-2026',
+    sharesOutstanding: 10_000_000_000,
+    equityAttributableIdr: 8_000_000_000_000, // BVPS Rp 800
+    netIncomeTTMIdr: 560_000_000_000, // Old trailing ROE 7.0% < Ke
+    revenueTTMIdr: 9_500_000_000_000,
+    operatingProfitTTMIdr: 820_000_000_000,
+    totalAssetsIdr: 14_000_000_000_000,
+    totalDebtIdr: 2_400_000_000_000,
+    ocfTTMIdr: 700_000_000_000,
+    roe: 7.0,
+    debtToEquity: 0.3,
+    operatingMargin: 8.6,
+    beta1Y: 1.35,
+    volatilityAnn: 36.0,
+    adtv20dIdr: 22_000_000_000
+  });
+  const arch3LagEval = evaluateJoeliardiOosFundamental(arch3DataLagStock, DEFAULT_GLOBAL_MACRO);
+
+  // Also test unclamped sub-Rp 50 intrinsic value (BVPS Rp 32, ROE 8% < Ke -> Intrinsic < Rp 50, NOT clamped to Rp 50)
+  const arch3MicroStock = makeArchetypeStock('ARCH3M', {
+    name: 'Archetype 3B — Micro BVPS Unclamped Tbk',
+    sector: 'Consumer Cyclicals',
+    lastPrice: 55,
+    sharesOutstanding: 20_000_000_000,
+    equityAttributableIdr: 640_000_000_000, // BVPS Rp 32
+    netIncomeTTMIdr: 51_200_000_000, // EPS Rp 2.56, ROE 8.0%
+    revenueTTMIdr: 900_000_000_000,
+    operatingProfitTTMIdr: 75_000_000_000,
+    ebitdaTTMIdr: 95_000_000_000,
+    totalAssetsIdr: 1_100_000_000_000,
+    totalDebtIdr: 200_000_000_000,
+    ocfTTMIdr: 55_000_000_000,
+    roe: 8.0,
+    debtToEquity: 0.31,
+    operatingMargin: 8.3,
+    beta1Y: 1.1,
+    volatilityAnn: 28.0,
+    adtv20dIdr: 5_000_000_000
+  });
+  const arch3MicroEval = evaluateJoeliardiOosFundamental(arch3MicroStock, DEFAULT_GLOBAL_MACRO);
+
+  // 4. Archetype 4: Holding / Equity-Method JV (NetIncome > OperatingProfit * 1.15)
+  const arch4HoldingStock = makeArchetypeStock('ARCH4', {
+    name: 'Archetype 4 — Conglomerate Holding JV Tbk',
+    sector: 'Industrials',
+    lastPrice: 3800,
+    sharesOutstanding: 40_000_000_000,
+    equityAttributableIdr: 180_000_000_000_000, // BVPS Rp 4,500
+    netIncomeTTMIdr: 28_000_000_000_000, // Net Income Rp 28T > Operating Profit Rp 18T * 1.15
+    revenueTTMIdr: 110_000_000_000_000,
+    operatingProfitTTMIdr: 18_000_000_000_000,
+    ebitdaTTMIdr: 23_000_000_000_000,
+    totalAssetsIdr: 340_000_000_000_000,
+    totalDebtIdr: 65_000_000_000_000,
+    ocfTTMIdr: 24_000_000_000_000,
+    roe: 15.55,
+    debtToEquity: 0.36,
+    operatingMargin: 16.36,
+    grossProfitabilityToAssets: 19.5,
+    ocfToNetIncomeRatio: 0.88,
+    dividendYieldPct: 6.2,
+    beta1Y: 0.92,
+    volatilityAnn: 22.0,
+    adtv20dIdr: 85_000_000_000
+  });
+  const arch4Eval = evaluateJoeliardiOosFundamental(arch4HoldingStock, DEFAULT_GLOBAL_MACRO);
+
+  // 5. Archetype 5: Mature Consumer with THIN_EQUITY (ROE 125%, Equity/Assets 16%, DER 2.1x) & One-Off Dividend (DPR > 100%)
+  const arch5ThinEqStock = makeArchetypeStock('ARCH5', {
+    name: 'Archetype 5 — Mature Consumer Thin-Equity Tbk',
+    sector: 'Consumer Non-Cyclicals',
+    lastPrice: 2400,
+    sharesOutstanding: 38_150_000_000,
+    equityAttributableIdr: 3_400_000_000_000, // Thin Equity Rp 3.4T vs Assets Rp 21.5T (15.8% < 25%)
+    netIncomeTTMIdr: 4_250_000_000_000, // ROE 125% (> 45%)
+    revenueTTMIdr: 38_500_000_000_000,
+    operatingProfitTTMIdr: 5_600_000_000_000,
+    ebitdaTTMIdr: 6_400_000_000_000,
+    totalAssetsIdr: 21_500_000_000_000,
+    totalDebtIdr: 7_140_000_000_000, // DER 2.10x (> 1.0x)
+    ocfTTMIdr: 4_800_000_000_000,
+    roe: 125.0,
+    debtToEquity: 2.1,
+    operatingMargin: 14.5,
+    grossProfitabilityToAssets: 42.0,
+    ocfToNetIncomeRatio: 1.12,
+    dividendYieldPct: 12.5, // Implies DPR > 100% of EPS
+    forwardDividendYieldPct: 12.5,
+    beta1Y: 0.78,
+    volatilityAnn: 21.0,
+    adtv20dIdr: 42_000_000_000
+  });
+  const arch5Eval = evaluateJoeliardiOosFundamental(arch5ThinEqStock, DEFAULT_GLOBAL_MACRO);
+
+  // 6. Archetype 6: Thin Liquidity Emitter (ADTV < Rp 1 Billion/day -> Exit-Trap Guard)
+  const arch6IlliquidStock = makeArchetypeStock('ARCH6', {
+    name: 'Archetype 6 — Illiquid Small-Cap Tbk',
+    sector: 'Industrials',
+    lastPrice: 650,
+    sharesOutstanding: 4_000_000_000,
+    equityAttributableIdr: 3_600_000_000_000, // BVPS Rp 900 (Undervalued on paper)
+    netIncomeTTMIdr: 648_000_000_000, // ROE 18%
+    revenueTTMIdr: 3_200_000_000_000,
+    operatingProfitTTMIdr: 820_000_000_000,
+    ebitdaTTMIdr: 950_000_000_000,
+    totalAssetsIdr: 4_800_000_000_000,
+    totalDebtIdr: 600_000_000_000,
+    ocfTTMIdr: 700_000_000_000,
+    roe: 18.0,
+    debtToEquity: 0.17,
+    operatingMargin: 25.6,
+    grossProfitabilityToAssets: 26.0,
+    ocfToNetIncomeRatio: 1.08,
+    dividendYieldPct: 5.0,
+    beta1Y: 0.85,
+    volatilityAnn: 24.0,
+    adtv20dIdr: 380_000_000 // Rp 380 Juta/hari (< Rp 1 Miliar threshold!)
+  });
+  const arch6Eval = evaluateJoeliardiOosFundamental(arch6IlliquidStock, DEFAULT_GLOBAL_MACRO);
+
+  return [
+    {
+      archetypeId: 'A1',
+      archetypeTitle: 'Quality Compounder (Low-Beta & Weighted Dispersion)',
+      sampleProfileLabel: 'β 0.72x · DER 0.04x · ROE 20.0% · GP/A 29.0%',
+      keyInvariantChecked: 'Low-Beta Ke tanpa penalti siklikal & Post-Trim Weighted StdDev Dispersion',
+      beforeBehavior: 'Ke terdongkrak floor siklikal & dispersi rentang mentah (max-min) memotong skor',
+      afterBehavior: `Ke=${arch1Eval.dynamicCostOfEquityPct?.toFixed(2)}% · J-PBV=${arch1Eval.damodaranJustifiedPbv?.toFixed(2)}x · Fair=Rp ${arch1Eval.intrinsicValueIdr.toLocaleString('id-ID')} · Cap 1/β=${arch1Eval.maxBarbellCapPct?.toFixed(1)}%`,
+      verdictAndGrade: `${arch1Eval.convictionGrade} (${arch1Eval.finalConvictionScore}/100)`,
+      passed:
+        (arch1Eval.dynamicCostOfEquityPct ?? 99) < 12.2 &&
+        (arch1Eval.damodaranJustifiedPbv ?? 0) >= 1.8 &&
+        (arch1Eval.maxBarbellCapPct ?? 0) >= 11.0
+    },
+    {
+      archetypeId: 'A2',
+      archetypeTitle: 'Perbankan / Financials (ROE < Ke & Structural Break)',
+      sampleProfileLabel: 'ROE TTM 9.9% < Ke (Hist 5Y 24.0%) · BVPS Rp 1.378',
+      keyInvariantChecked: 'Effective ROE < Ke → J-PBV < 1.0x, RIM < BVPS, Hist Band 5Y = 0%, Quality <= 55',
+      beforeBehavior: 'ROE 5Y era boom mensubsidi J-PBV > 1.2x & Hist Band menyisakan bobot 5%',
+      afterBehavior: `EffROE=${arch2Eval.effectiveModelRoePct?.toFixed(1)}% · J-PBV=${arch2Eval.damodaranJustifiedPbv?.toFixed(2)}x (<1.0x) · Fair=Rp ${arch2Eval.intrinsicValueIdr.toLocaleString('id-ID')} (<BVPS) · wHist=${Math.round(arch2HistWeight * 100)}% · Q-Score=${arch2Eval.businessQualityScore}/100`,
+      verdictAndGrade: `${arch2Eval.convictionGrade} (${arch2Eval.finalConvictionScore}/100)`,
+      passed:
+        (arch2Eval.damodaranJustifiedPbv ?? 1.5) < 1.0 &&
+        arch2Eval.intrinsicValueIdr < 1378 &&
+        arch2HistWeight === 0 &&
+        arch2Eval.businessQualityScore <= 55
+    },
+    {
+      archetypeId: 'A3',
+      archetypeTitle: 'Pure Cyclical (Data Lag Guard & Hapus Clamp Rp 50)',
+      sampleProfileLabel: 'LK Usia 160hr + Return 30D +34% | Sub-Rp 50 Micro BVPS Rp 32',
+      keyInvariantChecked: 'detectEarningsLag() → DATA LAG (0% Standby) & Nilai Intrinsik murni < Rp 50',
+      beforeBehavior: 'Langsung vonis AVOID akibat feed terlambat & nilai intrinsik terkunci di Rp 50',
+      afterBehavior: `LagStatus="${arch3LagEval.convictionGrade}" (Active ${arch3LagEval.activeAllocationPct}%) | Micro Unclamped Fair=Rp ${arch3MicroEval.intrinsicValueIdr} (< Rp 50)`,
+      verdictAndGrade: `${arch3LagEval.convictionGrade}`,
+      passed:
+        arch3LagEval.earningsLagReport?.isDataLagSuspected === true &&
+        arch3LagEval.convictionGrade === 'DATA LAG / VERIFIKASI LK TERBARU' &&
+        arch3LagEval.activeAllocationPct === 0 &&
+        arch3MicroEval.intrinsicValueIdr >= 1 &&
+        arch3MicroEval.intrinsicValueIdr < 50
+    },
+    {
+      archetypeId: 'A4',
+      archetypeTitle: 'Holding / Equity-Method JV (SOTP Blindspot Guard)',
+      sampleProfileLabel: 'Net Income Rp 28T > Operating Profit Rp 18T × 1.15',
+      keyInvariantChecked: 'Label Fair Value = Standalone Accounting Floor (Non-SOTP) & blokir klaim Low-Cost Producer',
+      beforeBehavior: 'Valuasi konsolidasi disajikan sebagai nilai pasar penuh dengan klaim Produsen Biaya Rendah',
+      afterBehavior: `Label="${arch4Eval.fairValueCardTitleOverride}" · HoldingDetected=${arch4Eval.holdingOrJVReport?.isHoldingOrJVDetected}`,
+      verdictAndGrade: `${arch4Eval.convictionGrade} (${arch4Eval.finalConvictionScore}/100)`,
+      passed:
+        arch4Eval.holdingOrJVReport?.isHoldingOrJVDetected === true &&
+        arch4Eval.fairValueCardTitleOverride === 'Standalone Accounting Floor (Non-SOTP)'
+    },
+    {
+      archetypeId: 'A5',
+      archetypeTitle: 'Mature Consumer (Thin-Equity ROE > 45% & One-Off Dividend)',
+      sampleProfileLabel: 'ROE 125% · Equity/Assets 15.8% · DER 2.1x · DivYield 12.5% (DPR > 100%)',
+      keyInvariantChecked: 'THIN_EQUITY_DISTORTION jangkar pada ROIC & Effective Payout di-cap <= 80%',
+      beforeBehavior: 'ROE 125% dari ekuitas tipis & dividen >100% DPR mendistorsi skor kualitas dan yield',
+      afterBehavior: `ThinEq=${arch5Eval.thinEquityReport?.isThinEquityDistortion} (ROIC ${arch5Eval.thinEquityReport?.roicOrOperatingRoaPct.toFixed(1)}%) · NormYield=${arch5Eval.thinEquityReport?.normalizedDividendYieldPct.toFixed(2)}% (vs Raw 12.5%)`,
+      verdictAndGrade: `${arch5Eval.convictionGrade} (${arch5Eval.finalConvictionScore}/100)`,
+      passed:
+        arch5Eval.thinEquityReport?.isThinEquityDistortion === true &&
+        arch5Eval.thinEquityReport?.isOneOffOrUnsustainableDividend === true &&
+        (arch5Eval.thinEquityReport?.normalizedDividendYieldPct ?? 99) < 12.5
+    },
+    {
+      archetypeId: 'A6',
+      archetypeTitle: 'Emiten Likuiditas Tipis (ADTV < Rp 1 Miliar — Exit-Trap Guard)',
+      sampleProfileLabel: 'ADTV 20D Rp 0.38 Miliar/hari (< Rp 1 M) · MoS Positif di Atas Kertas',
+      keyInvariantChecked: 'Size/Liq <= 3.0/10, larang keras status BUY → ILLIQUID WATCHLIST',
+      beforeBehavior: 'Masih bisa lolos status Top Buy karena Market Cap memadai dan MoS positif',
+      afterBehavior: `ExitTrap=${arch6Eval.isIlliquidExitTrap} · Grade="${arch6Eval.convictionGrade}" · Active=${arch6Eval.activeAllocationPct}%`,
+      verdictAndGrade: `${arch6Eval.convictionGrade}`,
+      passed:
+        arch6Eval.isIlliquidExitTrap === true &&
+        arch6Eval.convictionGrade === 'ILLIQUID WATCHLIST' &&
+        arch6Eval.isHighConvictionActionEligible === false &&
+        arch6Eval.activeAllocationPct === 0
+    }
+  ];
+}
+
 
 

@@ -413,6 +413,8 @@ export interface InterceptedCorporateActionState {
   isCatalystActive: boolean;
   hasActiveCatalyst: boolean; // Triggered by buyback, earnings surge >20%, or acquisition
   catalystBadgeLabel?: string;
+  isReverseSplitFlagged?: boolean;
+  reverseSplitWarningLabel?: string;
   catalystNarrative: string;
   isManualOverride: boolean;
 }
@@ -572,26 +574,27 @@ export function applyDynamicCorporateActionDivisor(params: {
 
   if (Math.abs(ratio - 1) < 1e-4) {
     return {
-      bvpsIdr: Math.max(10, Math.round(rawBvpsIdr)),
+      bvpsIdr: Math.max(1, Math.round(rawBvpsIdr)),
       epsIdr: Math.max(1, Math.round(rawEpsIdr)),
-      targetPriceIdr: Math.max(50, Math.round(rawTargetPriceIdr)),
-      adtv20dIdr: Math.max(250_000_000, Math.round(rawAdtv20dIdr))
+      targetPriceIdr: Math.max(1, Math.round(rawTargetPriceIdr)),
+      adtv20dIdr: Math.max(50_000_000, Math.round(rawAdtv20dIdr))
     };
   }
 
   // Divide static per-share metrics (BVPS, EPS, Target Price) and calibrate ADTV capacity by split ratio
   return {
-    bvpsIdr: Math.max(10, Math.round(rawBvpsIdr / ratio)),
+    bvpsIdr: Math.max(1, Math.round(rawBvpsIdr / ratio)),
     epsIdr: Math.max(1, Math.round(rawEpsIdr / ratio)),
-    targetPriceIdr: Math.max(50, Math.round(rawTargetPriceIdr / ratio)),
-    adtv20dIdr: Math.max(250_000_000, Math.round(rawAdtv20dIdr / Math.pow(ratio, 0.35)))
+    targetPriceIdr: Math.max(1, Math.round(rawTargetPriceIdr / ratio)),
+    adtv20dIdr: Math.max(50_000_000, Math.round(rawAdtv20dIdr / Math.pow(ratio, 0.35)))
   };
 }
 
 /**
  * 1. CORPORATE ACTION INTERCEPTOR & 2. FORWARD-LOOKING ANNUALIZER (Pure Functional Middleware)
  * Intercepts stock metrics and baseline anchors BEFORE they enter the valuation models:
- * - Applies stock split or reverse split divisor (`splitRatioDivisor`) to historical anchor prices, BVPS, EPS, and ADTV limits.
+ * - Applies stock split or reverse split divisor (`splitRatioDivisor`) ONLY when explicitly verified
+ *   in corporate action registry or user override (NO false price-ratio heuristic reverse-split trigger).
  * - Computes dynamic Buyback Yield (`Nominal Buyback / Live Market Cap`) for full pass-through into TSY.
  * - Intercepts quarterly YTD earnings (Q1 x4/1, Q2 x4/2, Q3 x4/3) to produce `forwardAnnualizedRoePct` and `earningsGrowthYoYPct`.
  * - Caps the direct valuation multiple boost from buybacks & quarterly earnings acceleration at +15% (`1.15x`).
@@ -603,7 +606,7 @@ export function interceptCorporateActionAndAnnualize(params: {
 }): InterceptedCorporateActionState {
   const { stock, rawAnchorPriceIdr, rawAdtv20dIdr } = params;
   const clean = stock.ticker.trim().toUpperCase().replace(/\.JK$/i, '');
-  const spotPrice = Math.max(50, stock.lastPrice || rawAnchorPriceIdr || 50);
+  const spotPrice = Math.max(1, stock.lastPrice || rawAnchorPriceIdr || 50);
 
   const customOverrides = getCustomCorporateActionOverrides();
   const custom = customOverrides[clean];
@@ -615,42 +618,18 @@ export function interceptCorporateActionAndAnnualize(params: {
         (stock.fundamentalsSource && stock.fundamentalsSource !== 'HARDCODED_SEED')
     );
 
-  // Heuristic detection if a stock is not in the explicit registry/override:
-  // Detects automatic stock split (>1) or reverse split (<1) unit scale mismatch
-  let autoSplitDivisor = 1;
-  if (!custom?.splitRatioDivisor && !builtIn?.splitRatioDivisor) {
-    if (rawAnchorPriceIdr > spotPrice * 2.15) {
-      const rawRatio = rawAnchorPriceIdr / spotPrice;
-      const candidateRatios = [2, 4, 5, 10];
-      for (const r of candidateRatios) {
-        if (Math.abs(rawRatio - r) / r <= 0.28) {
-          autoSplitDivisor = r;
-          break;
-        }
-      }
-    } else if (spotPrice > rawAnchorPriceIdr * 2.15) {
-      // Reverse split heuristic (e.g. 1:5 reverse split -> divisor 0.2)
-      const invRatio = spotPrice / Math.max(50, rawAnchorPriceIdr);
-      const candidateReverse = [2, 4, 5, 10];
-      for (const r of candidateReverse) {
-        if (Math.abs(invRatio - r) / r <= 0.25) {
-          autoSplitDivisor = Number((1 / r).toFixed(4));
-          break;
-        }
-      }
-    }
-  }
-
+  // PART 3.3: Strict Corporate Action Parser — NEVER guess a reverse split from spotPrice / rawAnchorPriceIdr ratio!
+  // Only apply splitRatioDivisor when explicitly verified in custom override, official built-in registry, or verified stock metadata.
   const rawDivisor = Number(
-    custom?.splitRatioDivisor ?? builtIn?.splitRatioDivisor ?? stock.splitRatioDivisor ?? autoSplitDivisor
+    custom?.splitRatioDivisor ?? builtIn?.splitRatioDivisor ?? stock.splitRatioDivisor ?? 1
   );
   const splitRatioDivisor = rawDivisor > 0 ? rawDivisor : 1;
 
   // Divide historical anchor price & ADTV by splitRatioDivisor (supports both split >1 and reverse split <1)
   const adjustedAnchorPriceIdr =
     Math.abs(splitRatioDivisor - 1) > 1e-4
-      ? Math.max(50, Math.round(rawAnchorPriceIdr / splitRatioDivisor))
-      : Math.max(50, rawAnchorPriceIdr);
+      ? Math.max(1, Math.round(rawAnchorPriceIdr / splitRatioDivisor))
+      : Math.max(1, rawAnchorPriceIdr);
 
   const adjustedAdtv20dIdr =
     userFundOverride?.adtv20dIdr && userFundOverride.adtv20dIdr > 0
@@ -837,13 +816,19 @@ export function interceptCorporateActionAndAnnualize(params: {
   const isDualConfirmedEarningsCatalyst =
     earningsGrowthYoYPct >= 15.0 && estimatedOpProfitYoYPct >= 10.0;
 
-  // Explicit Catalyst Override Flag (triggered by buyback, Dual-Confirmed earnings surge, split/reverse-split, or acquisition)
+  // PART 3.3: Separate Stock Split (> 1, neutral/positive tag) vs Reverse Split (< 1, yellow warning tag, NEVER green catalyst!)
+  const isReverseSplitFlagged = splitRatioDivisor > 0 && splitRatioDivisor < 0.9999;
+  const reverseSplitWarningLabel = isReverseSplitFlagged
+    ? `REVERSE SPLIT ${Math.max(2, Math.round(1 / splitRatioDivisor))}:1 — CEK RISIKO LIKUIDITAS`
+    : undefined;
+
+  // Explicit Catalyst Override Flag (triggered ONLY by buyback, Dual-Confirmed earnings surge, regular stock split > 1, or acquisition)
   const hasActiveCatalyst =
     !stock.isHscFlagged &&
     (hasActiveBuyback ||
       isDualConfirmedEarningsCatalyst ||
       hasActiveAcquisition ||
-      Math.abs(splitRatioDivisor - 1) > 1e-4);
+      splitRatioDivisor > 1.0001);
 
   const isCatalystActive = hasActiveCatalyst;
 
@@ -860,7 +845,7 @@ export function interceptCorporateActionAndAnnualize(params: {
     : Number(Math.min(15.0, rawBuybackBoostPct + rawEarningsMomentumBoostPct).toFixed(2));
   const catalystValuationMultiplier = Number((1 + catalystValuationBoostPct / 100).toFixed(4));
 
-  // Build concise badge & narrative strictly on TTM Default Basis (no linear annualizer leakage)
+  // Build concise badge & narrative strictly on TTM Default Basis (no linear annualizer leakage, never include REV SPLIT in green catalyst!)
   const badgeParts: string[] = [];
   if (hasActiveBuyback) {
     badgeParts.push(
@@ -874,23 +859,24 @@ export function interceptCorporateActionAndAnnualize(params: {
       `LABA TTM +${earningsGrowthYoYPct.toFixed(1)}% YoY (EBIT +${estimatedOpProfitYoYPct.toFixed(1)}%)`
     );
   }
-  if (splitRatioDivisor > 1) {
+  if (splitRatioDivisor > 1.0001) {
     badgeParts.push(`SPLIT 1:${splitRatioDivisor}`);
-  } else if (splitRatioDivisor < 1) {
-    badgeParts.push(`REV SPLIT ${Math.round(1 / splitRatioDivisor)}:1`);
   }
   if (hasActiveAcquisition) {
     badgeParts.push('AKUISISI STRATEGIS');
   }
 
-  const catalystBadgeLabel = isCatalystActive
-    ? `CATALYST ACTIVE · ${badgeParts.join(' · ')}`
-    : undefined;
+  const catalystBadgeLabel =
+    isCatalystActive && badgeParts.length > 0
+      ? `CATALYST ACTIVE · ${badgeParts.join(' · ')}`
+      : undefined;
 
   const catalystNarrative =
     custom?.catalystNote ||
     builtIn?.catalystSummary ||
-    (isCatalystActive
+    (isReverseSplitFlagged
+      ? `PERINGATAN KORPORASI (${reverseSplitWarningLabel}): Emiten melakukan penggabungan nilai nominal saham (Reverse Split). Waspadai risiko likuiditas dan dilusi pasca-restrukturisasi.`
+      : isCatalystActive
       ? `Terdeteksi katalis aktif terkonfirmasi (${badgeParts.join(', ')}) dengan ROE TTM ${trailingRoePct.toFixed(1)}% (Basis TTM_DEFAULT terdekumulasi tanpa penyetahunan linier).`
       : `Kinerja fundamental berjalan stabil pada Basis TTM_DEFAULT dengan ROE TTM ${trailingRoePct.toFixed(1)}% (Laba Bersih YoY ${earningsGrowthYoYPct >= 0 ? '+' : ''}${earningsGrowthYoYPct.toFixed(1)}%).`);
 
@@ -915,6 +901,8 @@ export function interceptCorporateActionAndAnnualize(params: {
     isCatalystActive,
     hasActiveCatalyst,
     catalystBadgeLabel,
+    isReverseSplitFlagged,
+    reverseSplitWarningLabel,
     catalystNarrative,
     isManualOverride: Boolean(custom)
   };
@@ -945,7 +933,7 @@ export function computeTypeSafeEnsembleFairValue(
 
   const discountedRaw =
     rawWeightedSumIdr * hscDiscountMultiplier * ensembleAntiJunkMultiplier;
-  const intrinsicValueIdr = tickRounder(Math.max(50, discountedRaw));
+  const intrinsicValueIdr = tickRounder(Math.max(1, discountedRaw));
 
   const formulaParts = legs
     .filter((leg) => leg.weight * normalizedWeightFactor > 0.001)
@@ -1061,6 +1049,51 @@ export function evaluateDynamicDecisionTree(params: {
   );
   const pullbackLow = tickRounder(intrinsicValueIdr * 0.82);
   const pullbackHigh = Math.max(pullbackLow, intrinsicAccumulationCeiling);
+
+  // PART 1.1: DATA LAG / VERIFIKASI LK TERBARU Standby Lock
+  if (finalConvictionGrade === 'DATA LAG / VERIFIKASI LK TERBARU') {
+    return {
+      decisionState: 'WAIT_FOR_PULLBACK',
+      decisionActionLabel: 'DATA LAG / VERIFIKASI LK TERBARU (STANDBY 0%)',
+      recommendedActionText:
+        'Data fundamental API kemungkinan belum mencerminkan laporan kuartal terbaru. Lakukan verifikasi manual sebelum eksekusi (Active Allocation: 0% Standby).',
+      idealBuyLowIdr: pullbackLow,
+      idealBuyHighIdr: pullbackHigh,
+      formattedAccumulationZone: `Standby Verifikasi LK Terbaru (Rentang Referensi: Rp ${pullbackLow.toLocaleString('id-ID')} - Rp ${pullbackHigh.toLocaleString('id-ID')}) | Nilai Wajar TTM Lama: Rp ${intrinsicValueIdr.toLocaleString('id-ID')} — Status: DATA LAG / VERIFIKASI LK TERBARU (0% Standby)`,
+      dynamicRequiredMosPct,
+      excessReturnSpreadPct
+    };
+  }
+
+  // PART 3.2: ILLIQUID WATCHLIST Exit-Trap Lock (ADTV 20D < Rp 1 Miliar or Free Float < 7.5%)
+  if (finalConvictionGrade === 'ILLIQUID WATCHLIST') {
+    return {
+      decisionState: 'WAIT_FOR_PULLBACK',
+      decisionActionLabel: 'ILLIQUID WATCHLIST (RISIKO LIKUIDITAS TIPIS — EXIT TRAP)',
+      recommendedActionText:
+        'RISIKO LIKUIDITAS TIPIS (ADTV < Rp 1 M/hari — EXIT TRAP) — Status BUY dilarang keras untuk mencegah jebakan likuiditas institusional.',
+      idealBuyLowIdr: pullbackLow,
+      idealBuyHighIdr: pullbackHigh,
+      formattedAccumulationZone: `Likuiditas Tipis / Exit Trap (ADTV < Rp 1 M/hari) | Nilai Wajar: Rp ${intrinsicValueIdr.toLocaleString('id-ID')} — Status: ILLIQUID WATCHLIST`,
+      dynamicRequiredMosPct,
+      excessReturnSpreadPct
+    };
+  }
+
+  // PART 4.2: Tier D (AVOID / SEVERELY OVERVALUED) Hard Lock
+  if (finalConvictionGrade === 'D (AVOID / SEVERELY OVERVALUED)') {
+    return {
+      decisionState: 'WAIT_FOR_PULLBACK',
+      decisionActionLabel: 'AVOID / SEVERELY OVERVALUED (DILARANG MASUK — 0%)',
+      recommendedActionText:
+        'AVOID / SEVERELY OVERVALUED — Harga pasar melampaui nilai intrinsik secara ekstrem (Downside ≤ -30%) atau skor konviksi < 50/100 tanpa indikasi Data Lag. Proyeksi Plafon dikunci pada 0% (Dilarang Masuk).',
+      idealBuyLowIdr: pullbackLow,
+      idealBuyHighIdr: pullbackHigh,
+      formattedAccumulationZone: `Zona Hindari (Dilarang Masuk — Plafon 0%) | Nilai Wajar: Rp ${intrinsicValueIdr.toLocaleString('id-ID')} (Rentang Tunggu Jauh: Rp ${pullbackLow.toLocaleString('id-ID')} - Rp ${pullbackHigh.toLocaleString('id-ID')}) — Status Harga Spot (Rp ${lastPriceIdr.toLocaleString('id-ID')}): AVOID / SEVERELY OVERVALUED (MoS ${marginOfSafetyPct >= 0 ? '+' : ''}${marginOfSafetyPct.toFixed(1)}%)`,
+      dynamicRequiredMosPct,
+      excessReturnSpreadPct
+    };
+  }
 
   // MODUL 2 ACTION LOCK GUARDRAIL:
   // If sanityStatus === 'SEED_WARN' or convictionCappedByLineage === true (C · SEED CAPPED),
