@@ -1,15 +1,15 @@
 {
   "provenanceMode": "AUTOMATED_FETCH",
-  "generatedAt": "2026-11-27T04:52:28.030Z",
+  "generatedAt": "2026-11-29T10:06:55.116Z",
   "macroBenchmarks": {
     "sbn1YPct": 7.12,
     "sbn5YPct": 7.62,
     "sbn10YPct": 7.75,
-    "sbnAsOfDate": "2026-11-27",
+    "sbnAsOfDate": "2026-11-29",
     "provenanceMode": "AUTOMATED_FETCH",
     "source": "FUNDAMENTALS_JSON",
     "sourceLabel": "CNBC Sovereign Bond Feed (ID1YT/ID5YT/ID10YT)",
-    "note": "Kurva SBN aktual (1Y: 7.12% / 5Y: 7.62% / 10Y: 7.75%) ditarik otomatis via GitHub Actions (2026-11-27)."
+    "note": "Kurva SBN aktual (1Y: 7.12% / 5Y: 7.62% / 10Y: 7.75%) ditarik otomatis via GitHub Actions (2026-11-29)."
   },
   "tickers": {
     "MIKA": {
@@ -8767,7 +8767,7 @@
     "ELTY": {
       "ticker": "ELTY",
       "provenanceMode": "AUTOMATED_FETCH",
-      "fetchedAt": "2026-11-27T04:52:28.030Z",
+      "fetchedAt": "2026-11-29T10:06:55.116Z",
       "asOfDate": "2026-09-30",
       "fiscalPeriod": "TTM (2026-09-30)",
       "reportingCurrency": "IDR",
@@ -8791,7 +8791,7 @@
       "ocfTTM": 53642000000,
       "capexTTM": 48250000000,
       "daTTM": 66219000000,
-      "adtv20dIdr": 4267677910,
+      "adtv20dIdr": 4468648405,
       "adtvAsOfDate": "2026-11-27"
     },
     "ELIT": {
