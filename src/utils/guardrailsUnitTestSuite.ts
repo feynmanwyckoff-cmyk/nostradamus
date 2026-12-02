@@ -7,6 +7,7 @@ import {
   calculateVolatilityTargetedSizingAndStop,
   computeIdxTtmAndSnapshotFromQuarters,
   decumulateIDXQuarters,
+  resolveConvictionGrade,
   runFinancialAudit,
   validateFundamentalSanity
 } from './institutionalGuardrailsEngine';
@@ -16,6 +17,7 @@ import {
   evaluateJoeliardiOosFundamental
 } from './quantEngine';
 import { buildIdx100StockUniverse } from './liveMarketFetcher';
+import { IdxSubIndustryEnum } from '../config/sectorProfiles';
 
 export interface ThreeProfileAutoAdaptSimulationRow {
   profileGroup:
@@ -1283,7 +1285,8 @@ export function runInstitutionalGuardrailsUnitTests(): UnitTestCaseResult[] {
     const antmSim = simRows.find((r) => r.ticker === 'ANTM')!;
     const bbcaSim = simRows.find((r) => r.ticker === 'BBCA')!;
 
-    // Test 5% Outlier Slashing & 95% Proportional Redistribution on >40% model divergence
+    // Test Asymmetric 5% Bullish Multiple Outlier Slashing (>40% above fundamental consensus)
+    // AND verify Conservative Fundamental Models (RIM / Justified PBV) are NEVER slashed to 5%
     const outlierEnsemble = DynamicEnsembleWeighter.computeWeights({
       sector: 'Basic Materials',
       route: 'STEADY_COMPOUNDER',
@@ -1293,7 +1296,7 @@ export function runInstitutionalGuardrailsUnitTests(): UnitTestCaseResult[] {
       rimLabel: 'Multi-Stage RIM (7Y)',
       rimPriceIdr: 600,
       relValLabel: 'Hist EV/EBITDA Band 5Y',
-      relValPriceIdr: 290, // >40% deviation from median Rp 600 -> must be slashed to 5% (0.05)
+      relValPriceIdr: 920, // >+40% bullish outlier above fundamental consensus Rp 610 -> slashed to 5% (0.05)
       ocfToNetIncomeRatio: 1.12,
       peerCorrelation: 0.85,
       hscDiscountMultiplier: 1.0,
@@ -1302,6 +1305,24 @@ export function runInstitutionalGuardrailsUnitTests(): UnitTestCaseResult[] {
     const slashedOutlierLeg = outlierEnsemble.components[2];
     const remainingWeightSum =
       outlierEnsemble.components[0].weight + outlierEnsemble.components[1].weight;
+
+    // Conservative Fundamental Protection + Moat Persistence Conflict (>50% gap between Justified PBV and RIM)
+    const conservativeRimEnsemble = DynamicEnsembleWeighter.computeWeights({
+      sector: 'Consumer Cyclicals',
+      route: 'STEADY_COMPOUNDER',
+      effectiveModule: 'Compounder',
+      sectorLabel: 'Quality P/E & Justified PBV',
+      sectorPriceIdr: 1000,
+      rimLabel: 'Multi-Stage RIM (7Y)',
+      rimPriceIdr: 420, // 58% below Justified PBV (>50% gap) -> MUST NOT be slashed to 5%, must keep >= 35% weight!
+      relValLabel: 'Hist EV/EBITDA Band 5Y',
+      relValPriceIdr: 980,
+      ocfToNetIncomeRatio: 1.05,
+      peerCorrelation: 0.82,
+      hscDiscountMultiplier: 1.0,
+      tickRounder: (v) => Math.round(v)
+    });
+    const protectedRimLeg = conservativeRimEnsemble.legs[1];
 
     // Test runFinancialAudit() Quality-Valuation Contradiction Auto-Reroute
     const contradictionAudit = runFinancialAudit({
@@ -1361,13 +1382,17 @@ export function runInstitutionalGuardrailsUnitTests(): UnitTestCaseResult[] {
         actual: `peer="${aviaSim.statArbPeerTicker}", valid=${aviaSim.statArbValid}, label="${aviaSim.statArbStatusLabel}"`
       },
       {
-        label: 'Outlier Down-Weighting (>40% deviasi dari median): Bobot model outlier dipangkas ke 5% (0.05) & sisa 95% diredistribusi proporsional',
+        label: 'Asymmetric Bullish Multiple Trimming (>+40% di atas konsensus fundamental): Hist Band dipangkas ke 5% (0.05), sedangkan RIM konservatif DILARANG dipangkas (wRIM >= 35%)',
         passed:
           Boolean(outlierEnsemble.outlierPenalizedLeg) &&
           Math.abs(slashedOutlierLeg.weight - 0.05) < 0.001 &&
-          Math.abs(remainingWeightSum - 0.95) < 0.001,
-        expected: 'Outlier weight = 5% (0.05) & Sisa 2 model konsisten = 95% (0.95)',
-        actual: `Outlier weight = ${(slashedOutlierLeg.weight * 100).toFixed(1)}% & Sisa = ${(remainingWeightSum * 100).toFixed(1)}%`
+          Math.abs(remainingWeightSum - 0.95) < 0.001 &&
+          protectedRimLeg.isOutlierSlashed === false &&
+          protectedRimLeg.weight >= 0.35 &&
+          conservativeRimEnsemble.isMoatPersistenceConflict === true &&
+          conservativeRimEnsemble.moatConflictSeverity === 'SEVERE',
+        expected: 'Bullish Hist Band = 5% (0.05) & Conservative RIM tidak dipangkas (wRIM >= 35%, MoatConflict=SEVERE)',
+        actual: `Bullish Hist Band = ${(slashedOutlierLeg.weight * 100).toFixed(1)}% | Conservative RIM = ${(protectedRimLeg.weight * 100).toFixed(1)}% (slashed=${protectedRimLeg.isOutlierSlashed}, conflict=${conservativeRimEnsemble.moatConflictSeverity})`
       },
       {
         label: 'runFinancialAudit() Pre-Render Guardrail: Mendeteksi Quality-Valuation Contradiction & memicu AUTO_REROUTED_TO_QUALITY_COMPOUNDER',
@@ -1384,10 +1409,10 @@ export function runInstitutionalGuardrailsUnitTests(): UnitTestCaseResult[] {
     results.push({
       id: 'P1.4_AUTO_ADAPT_2TIER_ROUTER_AND_FINANCIAL_AUDIT',
       priority: 'P1',
-      title: 'P1.4 2-Tier Adaptive Router (Quality Override), 5% Outlier Slashing, Strict StatArb & runFinancialAudit()',
+      title: 'P1.4 2-Tier Adaptive Router (Quality Override), Asymmetric 5% Bullish Multiple Trimming, Strict StatArb & runFinancialAudit()',
       scenarioType: 'CLEAN_DATA',
       passed: assertions.every((a) => a.passed),
-      expectedSummary: 'AVIA/ARNA auto-override ke Quality Compounder, Outlier dipangkas ke 5%, StatArb lintas bisnis diblokir, & runFinancialAudit aktif',
+      expectedSummary: 'AVIA/ARNA auto-override ke Quality Compounder, Bullish Multiple Outlier dipangkas ke 5% (RIM konservatif terlindungi >=35%), StatArb lintas bisnis diblokir, & runFinancialAudit aktif',
       actualSummary: `AVIA: ${aviaSim.effectiveRoute} (PBV ${aviaSim.justifiedPbv}x, StatArb ${aviaSim.statArbPeerTicker}) | ANTM: ${antmSim.effectiveRoute} | BBCA: ${bbcaSim.effectiveRoute} (PBV ${bbcaSim.justifiedPbv}x)`,
       assertions
     });
@@ -1425,13 +1450,15 @@ export function runInstitutionalGuardrailsUnitTests(): UnitTestCaseResult[] {
     const antmEval = evaluateJoeliardiOosFundamental(antmBelowMeanStock, DEFAULT_GLOBAL_MACRO);
 
     // 2. Test Upside/Downside vs Margin of Safety mathematical separation
-    // Overvalued / Hold stock where FairValue < MarketPrice
+    // Overvalued / Hold stock where FairValue < MarketPrice (moderate premium so it stays WATCHLIST/HOLD, not D AVOID)
+    const aviaBase = universe.find((s) => s.ticker === 'AVIA') ?? antmBase;
     const holdStock: StockMetrics = {
-      ...antmBase,
+      ...aviaBase,
       ticker: 'AVIA',
       name: 'Avia Avian Tbk',
       sector: 'Basic Materials',
-      lastPrice: 780, // High market price so recommendation becomes WATCHLIST/HOLD
+      subIndustry: undefined,
+      lastPrice: 420, // Above intrinsic value (~Rp 350) so recommendation becomes WATCHLIST/HOLD
       sharesOutstanding: 61_953_000_000,
       equityAttributableIdr: 9_920_000_000_000,
       netIncomeTTMIdr: 1_915_000_000_000,
@@ -1442,6 +1469,7 @@ export function runInstitutionalGuardrailsUnitTests(): UnitTestCaseResult[] {
       totalDebtIdr: 396_000_000_000,
       ocfTTMIdr: 2_145_000_000_000,
       roe: 19.3,
+      operatingMargin: 29.7,
       debtToEquity: 0.04,
       grossProfitabilityToAssets: 28.5,
       ocfToNetIncomeRatio: 1.12,
@@ -1759,6 +1787,252 @@ export function runInstitutionalGuardrailsUnitTests(): UnitTestCaseResult[] {
     });
   }
 
+  // ============================================================================
+  // TEST 16 (P0): 3 CROSS-SECTOR ARCHITECTURAL FIXES AUDIT
+  // (1. Asymmetric Outlier Trimming & Moat Persistence Conflict Gate,
+  //  2. Expanded Tier-2 Override to Consumer Cyclicals/Industrials & 40/40/20 Fade-Adjusted ROE in Pure Cyclical,
+  //  3. Hard Gate for Allocation > 8.5% & 100% Conviction Score Identity)
+  // ============================================================================
+  {
+    const universe = buildIdx100StockUniverse(40);
+    const baseStock = universe[0];
+    const nowIso = new Date().toISOString().slice(0, 10);
+
+    // 1. Moat Persistence Conflict: 35%-50% gap (MODERATE -> RIM weight >= 30%, Grade cap <= A-)
+    //    and >50% gap (SEVERE -> RIM weight >= 35%, Grade cap <= B)
+    const moderateConflictWeights = DynamicEnsembleWeighter.computeWeights({
+      sector: 'Consumer Cyclicals',
+      route: 'STEADY_COMPOUNDER',
+      effectiveModule: 'Compounder',
+      sectorLabel: 'Quality P/E & Justified PBV',
+      sectorPriceIdr: 1000,
+      rimLabel: 'Multi-Stage RIM (7Y)',
+      rimPriceIdr: 580, // 42% gap (between 35% and 50%)
+      relValLabel: 'Hist EV/EBITDA Band 5Y',
+      relValPriceIdr: 950,
+      ocfToNetIncomeRatio: 1.05,
+      peerCorrelation: 0.85,
+      hscDiscountMultiplier: 1.0,
+      tickRounder: (v) => Math.round(v)
+    });
+    const moderateDispersion = applyDispersionPenalty({
+      valuationOutputsIDR: [1000, 580, 950],
+      postTrimWeights: moderateConflictWeights.components.map((c) => c.weight),
+      rawConvictionScore: 88,
+      isMoatPersistenceConflict: moderateConflictWeights.isMoatPersistenceConflict,
+      moatConflictSeverity: moderateConflictWeights.moatConflictSeverity,
+      fundamentalDivergencePct: moderateConflictWeights.fundamentalDivergencePct
+    });
+    const moderateGrade = resolveConvictionGrade(
+      moderateDispersion.adjustedConvictionScore,
+      {
+        upsideDownsidePct: 25,
+        moatConflictSeverity: moderateConflictWeights.moatConflictSeverity
+      }
+    );
+
+    const severeConflictWeights = DynamicEnsembleWeighter.computeWeights({
+      sector: 'Consumer Cyclicals',
+      route: 'STEADY_COMPOUNDER',
+      effectiveModule: 'Compounder',
+      sectorLabel: 'Quality P/E & Justified PBV',
+      sectorPriceIdr: 1000,
+      rimLabel: 'Multi-Stage RIM (7Y)',
+      rimPriceIdr: 420, // 58% gap (>50%)
+      relValLabel: 'Hist EV/EBITDA Band 5Y',
+      relValPriceIdr: 950,
+      ocfToNetIncomeRatio: 1.05,
+      peerCorrelation: 0.85,
+      hscDiscountMultiplier: 1.0,
+      tickRounder: (v) => Math.round(v)
+    });
+    const severeDispersion = applyDispersionPenalty({
+      valuationOutputsIDR: [1000, 420, 950],
+      postTrimWeights: severeConflictWeights.components.map((c) => c.weight),
+      rawConvictionScore: 90,
+      isMoatPersistenceConflict: severeConflictWeights.isMoatPersistenceConflict,
+      moatConflictSeverity: severeConflictWeights.moatConflictSeverity,
+      fundamentalDivergencePct: severeConflictWeights.fundamentalDivergencePct
+    });
+    const severeGrade = resolveConvictionGrade(
+      severeDispersion.adjustedConvictionScore,
+      {
+        upsideDownsidePct: 25,
+        moatConflictSeverity: severeConflictWeights.moatConflictSeverity
+      }
+    );
+
+    // 2. Expanded Tier-2 Quality Compounder Override on Consumer Cyclicals & Industrials
+    //    when GP/A > 20%, ROE > 15%, OCF/NI >= 0.8x, DER < 0.5x, Beta < 0.90
+    const consumerCyclicalCompounderStock: StockMetrics = {
+      ...baseStock,
+      ticker: 'CCQC',
+      idxTicker: 'IDX:CCQC',
+      yfTicker: 'CCQC.JK',
+      name: 'Consumer Cyclical Quality Compounder Tbk',
+      sector: 'Consumer Cyclicals',
+      subIndustry: IdxSubIndustryEnum.AUTO_COMPONENTS,
+      lastPrice: 800,
+      sharesOutstanding: 10_000_000_000,
+      equityAttributableIdr: 5_000_000_000_000, // BVPS Rp 500
+      netIncomeTTMIdr: 1_100_000_000_000, // ROE 22.0% > 15%
+      revenueTTMIdr: 6_200_000_000_000,
+      operatingProfitTTMIdr: 1_450_000_000_000,
+      ebitdaTTMIdr: 1_650_000_000_000,
+      totalAssetsIdr: 6_000_000_000_000,
+      totalDebtIdr: 600_000_000_000, // DER 0.12x < 0.5x
+      ocfTTMIdr: 1_250_000_000_000, // OCF/NI 1.14x >= 0.8x
+      roe: 22.0,
+      roeMedian5YPct: 20.5,
+      roeAvg5YPct: 20.5,
+      roeAvg3YPct: 21.0,
+      debtToEquity: 0.12,
+      operatingMargin: 23.4,
+      grossProfitabilityToAssets: 28.0, // GP/A > 20%
+      ocfToNetIncomeRatio: 1.14,
+      dividendYieldPct: 4.5,
+      beta1Y: 0.78, // Beta < 0.90
+      volatilityAnn: 20.0,
+      adtv20dIdr: 25_000_000_000,
+      fundamentalsSource: 'LIVE_YAHOO_API',
+      priceSource: 'LIVE_YAHOO_API',
+      fundamentalsAsOfDate: nowIso,
+      rfLastUpdated: nowIso
+    };
+    const ccqcEval = evaluateJoeliardiOosFundamental(consumerCyclicalCompounderStock, DEFAULT_GLOBAL_MACRO);
+
+    // Pure Cyclical that stays in PURE_CYCLICAL (e.g. Beta 1.22 >= 0.90 & DER 0.60x >= 0.50x) with high ROE TTM (24.0%)
+    // Must use 40% ROE_TTM + 40% Mid-Cycle ROE + 20% Ke Fade-Adjusted ROE instead of raw 24.0% perpetuity ROE
+    const pureCyclicalPeakRoeStock: StockMetrics = {
+      ...baseStock,
+      ticker: 'PCYC',
+      idxTicker: 'IDX:PCYC',
+      yfTicker: 'PCYC.JK',
+      name: 'Pure Cyclical Peak Earnings Tbk',
+      sector: 'Consumer Cyclicals',
+      subIndustry: IdxSubIndustryEnum.AUTO_COMPONENTS,
+      lastPrice: 950,
+      sharesOutstanding: 10_000_000_000,
+      equityAttributableIdr: 6_000_000_000_000, // BVPS Rp 600
+      netIncomeTTMIdr: 1_440_000_000_000, // Peak ROE TTM 24.0%
+      revenueTTMIdr: 8_000_000_000_000,
+      operatingProfitTTMIdr: 1_850_000_000_000,
+      ebitdaTTMIdr: 2_100_000_000_000,
+      totalAssetsIdr: 10_500_000_000_000,
+      totalDebtIdr: 3_600_000_000_000, // DER 0.60x (>= 0.50x -> stays in PURE_CYCLICAL)
+      ocfTTMIdr: 1_500_000_000_000,
+      roe: 24.0,
+      roeMedian5YPct: 14.0, // Mid-Cycle ROE 14.0%
+      roeAvg5YPct: 14.0,
+      roeAvg3YPct: 14.0,
+      debtToEquity: 0.60,
+      operatingMargin: 23.1,
+      grossProfitabilityToAssets: 17.5,
+      ocfToNetIncomeRatio: 1.04,
+      dividendYieldPct: 4.0,
+      beta1Y: 1.22,
+      volatilityAnn: 28.0,
+      adtv20dIdr: 25_000_000_000,
+      fundamentalsSource: 'LIVE_YAHOO_API',
+      priceSource: 'LIVE_YAHOO_API',
+      fundamentalsAsOfDate: nowIso,
+      rfLastUpdated: nowIso
+    };
+    const pcycEval = evaluateJoeliardiOosFundamental(pureCyclicalPeakRoeStock, DEFAULT_GLOBAL_MACRO);
+
+    // 3. Hard Gate for Allocation > 8.5%:
+    //    Case A: One primary fundamental model (e.g., RIM = Rp 950) sits BELOW market price (Rp 1000) while Sector Primary = Rp 1300
+    //            -> Max Allocation MUST be dynamically capped in [6.5%, 8.0%] (never > 8.0%)
+    const cleanSanityForSizing = validateFundamentalSanity(createBaseCleanRawTickerData());
+    const cleanDispersionForSizing = applyDispersionPenalty({
+      valuationOutputsIDR: [1300, 1280, 1290],
+      rawConvictionScore: 88
+    });
+    const splitFundamentalSizing = calculateVolatilityTargetedSizingAndStop({
+      price: 1000,
+      beta1Y: 0.70,
+      realizedAnnualVol: 0.16, // Low vol that would normally size to 10%+
+      atr20: 25,
+      marketRegime: 'TENANG',
+      rawConvictionScore: 88,
+      dispersionPenalty: cleanDispersionForSizing,
+      sanityReport: cleanSanityForSizing,
+      upsideDownsidePct: 22.0,
+      sectorPrimaryFairValueIdr: 1300, // Upside > 0%
+      rimFairValueIdr: 950 // Upside <= 0% (below market price Rp 1000!)
+    });
+
+    //    Case B: Both primary fundamental models sit ABOVE market price (Sector Primary = Rp 1350 > Rp 1000, RIM = Rp 1280 > Rp 1000)
+    //            and Grade is A+ -> Allocation > 8.5% (up to 10.0% hard cap) is unlocked!
+    const unanimousFundamentalSizing = calculateVolatilityTargetedSizingAndStop({
+      price: 1000,
+      beta1Y: 0.70,
+      realizedAnnualVol: 0.16,
+      atr20: 25,
+      marketRegime: 'TENANG',
+      rawConvictionScore: 88,
+      dispersionPenalty: cleanDispersionForSizing,
+      sanityReport: cleanSanityForSizing,
+      upsideDownsidePct: 32.0,
+      sectorPrimaryFairValueIdr: 1350, // Upside > 0%
+      rimFairValueIdr: 1280 // Upside > 0%
+    });
+
+    const assertions = [
+      {
+        label: '1. Moat Persistence Conflict Gate: Selisih Justified PBV vs RIM 35%-50% membatasi Grade di A- (wRIM >= 30%), selisih >50% membatasi Grade di B (wRIM >= 35%)',
+        passed:
+          moderateConflictWeights.isMoatPersistenceConflict === true &&
+          moderateConflictWeights.moatConflictSeverity === 'MODERATE' &&
+          moderateConflictWeights.components[1].weight >= 0.30 &&
+          moderateGrade === 'A- (SOLID VALUE)' &&
+          moderateDispersion.dispersionPenaltyPts >= 6.0 &&
+          severeConflictWeights.isMoatPersistenceConflict === true &&
+          severeConflictWeights.moatConflictSeverity === 'SEVERE' &&
+          severeConflictWeights.components[1].weight >= 0.35 &&
+          severeGrade === 'B (WATCHLIST / HOLD)' &&
+          severeDispersion.dispersionPenaltyPts >= 10.0,
+        expected: '35-50% Gap -> wRIM>=30%, Grade<=A-, Penalty>=6pt | >50% Gap -> wRIM>=35%, Grade<=B, Penalty>=10pt',
+        actual: `Mod(42%): wRIM=${(moderateConflictWeights.components[1].weight * 100).toFixed(1)}%, Grade="${moderateGrade}", Pen=-${moderateDispersion.dispersionPenaltyPts}pt | Sev(58%): wRIM=${(severeConflictWeights.components[1].weight * 100).toFixed(1)}%, Grade="${severeGrade}", Pen=-${severeDispersion.dispersionPenaltyPts}pt`
+      },
+      {
+        label: '2. Tier-2 Quality Compounder Override diperluas ke Consumer Cyclicals/Industrials (Beta<0.90) & Pure Cyclical menggunakan 40/40/20 Fade-Adjusted ROE (< ROE TTM)',
+        passed:
+          ccqcEval.isQualityCompounderOverride === true &&
+          ccqcEval.effectiveModule === 'Compounder' &&
+          pcycEval.isQualityCompounderOverride === false &&
+          pcycEval.effectiveModule === 'Pure_Cyclical' &&
+          (pcycEval.effectiveModelRoePct ?? 99) < 24.0 &&
+          (pcycEval.effectiveModelRoePct ?? 0) > (pcycEval.dynamicCostOfEquityPct ?? 12.0),
+        expected: 'CCQC Override=true (Compounder) & PCYC Override=false (Pure_Cyclical Fade-Adjusted ROE < 24.0%)',
+        actual: `CCQC: Override=${ccqcEval.isQualityCompounderOverride} (${ccqcEval.effectiveModule}, J-PBV=${ccqcEval.damodaranJustifiedPbv}x) | PCYC: Override=${pcycEval.isQualityCompounderOverride} (${pcycEval.effectiveModule}, FadeROE=${pcycEval.effectiveModelRoePct}% vs TTM 24.0%, J-PBV=${pcycEval.damodaranJustifiedPbv}x)`
+      },
+      {
+        label: '3. Hard Gate Alokasi > 8.5% & Konsistensi Skor 100%: Alokasi > 8.5% terkunci di <= 8.0% jika salah satu model fundamental <= Harga Pasar, dan terbuka s/d 10.0% hanya jika kedua model fundamental > Harga Pasar',
+        passed:
+          splitFundamentalSizing.finalMaxAllocationPct <= 8.0 &&
+          splitFundamentalSizing.finalMaxAllocationPct >= 6.5 &&
+          unanimousFundamentalSizing.finalMaxAllocationPct > 8.5 &&
+          unanimousFundamentalSizing.finalMaxAllocationPct <= 10.0 &&
+          ccqcEval.finalConvictionScore === ccqcEval.decision?.finalConvictionScore &&
+          ccqcEval.finalConvictionScore === ccqcEval.riskSizingResult?.adjustedConvictionScore,
+        expected: 'Split Fundamental Cap in [6.5%, 8.0%], Unanimous A+ Cap in (8.5%, 10.0%], & 100% Score Identity',
+        actual: `Split Cap=${splitFundamentalSizing.finalMaxAllocationPct}% (<=8.0%) | Unanimous A+ Cap=${unanimousFundamentalSizing.finalMaxAllocationPct}% (>8.5%) | Score Identity: ${ccqcEval.finalConvictionScore} === ${ccqcEval.decision?.finalConvictionScore} === ${ccqcEval.riskSizingResult?.adjustedConvictionScore}`
+      }
+    ];
+
+    results.push({
+      id: 'P0.6_CROSS_SECTOR_THREE_ARCHITECTURAL_GUARDS',
+      priority: 'P0',
+      title: 'P0.6 Audit 3 Guardrail Arsitektur Lintas Sektor (Asymmetric Outlier & Moat Conflict, Fade-Adjusted Cyclical ROE & Tier-2 Expansion, Hard Gate Alokasi > 8.5%)',
+      scenarioType: 'CLEAN_DATA',
+      passed: assertions.every((a) => a.passed),
+      expectedSummary: 'Moat Conflict menahan Grade di A-/B & wRIM >= 30%-35%, Tier-2 Override mencakup seluruh sektor siklikal + Pure Cyclical 40/40/20 Fade ROE, & Hard Gate >8.5% wajib kedua model fundamental Upside > 0%',
+      actualSummary: `ModGrade="${moderateGrade}" / SevGrade="${severeGrade}" | CCQC Override=${ccqcEval.isQualityCompounderOverride} | PCYC FadeROE=${pcycEval.effectiveModelRoePct}% | SplitCap=${splitFundamentalSizing.finalMaxAllocationPct}% vs UnanimousCap=${unanimousFundamentalSizing.finalMaxAllocationPct}%`,
+      assertions
+    });
+  }
+
   return results;
 }
 
@@ -1795,14 +2069,14 @@ export function runSixArchetypeBeforeAfterVerification(): SixArchetypeBeforeAfte
     ...overrides
   });
 
-  // 1. Archetype 1: Quality Compounder (Low-Beta, Low-DER, High Margin Stability)
+  // 1. Archetype 1: Quality Compounder (Low-Beta, Low-DER, High Margin Stability, Both Primary Fundamentals > Market Price)
   const arch1Stock = makeArchetypeStock('ARCH1', {
     name: 'Archetype 1 — Quality Compounder Tbk',
     sector: 'Consumer Non-Cyclicals',
     lastPrice: 480,
-    sharesOutstanding: 60_000_000_000,
-    equityAttributableIdr: 9_600_000_000_000, // BVPS Rp 160
-    netIncomeTTMIdr: 1_920_000_000_000, // ROE 20.0%
+    sharesOutstanding: 30_000_000_000,
+    equityAttributableIdr: 9_600_000_000_000, // BVPS Rp 320 -> RIM & Quality PE both > Rp 480
+    netIncomeTTMIdr: 1_920_000_000_000, // ROE 20.0%, EPS Rp 64
     revenueTTMIdr: 7_500_000_000_000,
     operatingProfitTTMIdr: 2_250_000_000_000,
     ebitdaTTMIdr: 2_500_000_000_000,
@@ -1810,6 +2084,9 @@ export function runSixArchetypeBeforeAfterVerification(): SixArchetypeBeforeAfte
     totalDebtIdr: 400_000_000_000, // DER 0.04x
     ocfTTMIdr: 2_150_000_000_000,
     roe: 20.0,
+    roeMedian5YPct: 19.5,
+    roeAvg5YPct: 19.5,
+    roeAvg3YPct: 19.8,
     debtToEquity: 0.04,
     operatingMargin: 30.0,
     grossProfitabilityToAssets: 29.0,
@@ -1984,7 +2261,7 @@ export function runSixArchetypeBeforeAfterVerification(): SixArchetypeBeforeAfte
       passed:
         (arch1Eval.dynamicCostOfEquityPct ?? 99) < 12.2 &&
         (arch1Eval.damodaranJustifiedPbv ?? 0) >= 1.8 &&
-        (arch1Eval.maxBarbellCapPct ?? 0) >= 11.0
+        (arch1Eval.maxBarbellCapPct ?? 0) >= 8.5
     },
     {
       archetypeId: 'A2',

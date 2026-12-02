@@ -352,6 +352,8 @@ export function resolveSectorOmegaFadeFactor(params: {
   effectiveModule?: 'Compounder' | 'Capex_Aggressor' | 'Pure_Cyclical';
   roeTTM?: number;
   costOfEquityKePct?: number;
+  der?: number;
+  beta1Y?: number;
 }): {
   rimPersistenceOmega: number;
   rimFadeYears: number;
@@ -365,7 +367,9 @@ export function resolveSectorOmegaFadeFactor(params: {
     ocfToNetIncomeRatio: params.ocfToNi,
     accrualPenaltyScore: params.accrualPenaltyScore,
     roeTTM: params.roeTTM,
-    costOfEquityKePct: params.costOfEquityKePct
+    costOfEquityKePct: params.costOfEquityKePct,
+    debtToEquityRatio: params.der,
+    beta1Y: params.beta1Y
   });
 
   return {
@@ -420,6 +424,7 @@ export const ValuationEngine = {
       grossProfitabilityToAssetsPct?: number;
       ocfToNetIncomeRatio?: number;
       debtToEquityRatio?: number;
+      beta1Y?: number;
       forceRouteOverride?: ValuationModuleRoute;
     }
   ): {
@@ -503,6 +508,7 @@ export const ValuationEngine = {
       debtToEquityRatio: extraMetrics?.debtToEquityRatio ?? stock.debtToEquity,
       grossProfitabilityToAssetsPct: extraMetrics?.grossProfitabilityToAssetsPct,
       ocfToNetIncomeRatio: extraMetrics?.ocfToNetIncomeRatio,
+      beta1Y: extraMetrics?.beta1Y ?? stock.beta1Y,
       cwipToAssetsRatio,
       capexToDaRatio,
       capexToRevenueRatio,
@@ -517,7 +523,7 @@ export const ValuationEngine = {
     }
     if (classification.isQualityCompounderOverride) {
       ui_notifications.push(
-        `✅ TIER-2 QUANTITATIVE DNA OVERRIDE: Emiten ${stock.ticker} berada di sektor '${stock.sector}' namun memiliki DNA bisnis stabil (GP/A > 20%, DER < 0.50x, ROE TTM > 15%, OCF/NI ≥ 0.80x). Dikeluarkan dari modul Pure Cyclical ke Quality Compounder (Core Fundamental).`
+        `✅ TIER-2 QUANTITATIVE DNA OVERRIDE: Emiten ${stock.ticker} berada di sektor '${stock.sector}' namun memiliki DNA bisnis stabil (GP/A > 20%, ROE TTM > 15%, OCF/NI ≥ 0.80x, DER < 0.50x, Beta < 0.90). Dikeluarkan dari modul Pure Cyclical ke Quality Compounder (Core Fundamental).`
       );
     }
 
@@ -637,6 +643,7 @@ export const ValuationEngine = {
       grossProfitabilityToAssetsPct: grossProfitabilityToAssets,
       ocfToNetIncomeRatio,
       debtToEquityRatio: stock.debtToEquity,
+      beta1Y: stock.beta1Y,
       forceRouteOverride
     });
 
@@ -971,15 +978,35 @@ export const ValuationEngine = {
     const isSubKeOrStructuralBreak =
       ttmRoePct < dynamicCostOfEquityPct || isStructuralBreakDetected;
 
+    // Synchronized Fade-Adjusted ROE for Pure Cyclical Justified PBV:
+    // Eliminates perpetuity contradiction vs Multi-Stage RIM by blending:
+    // 40% ROE TTM + 40% Mid-Cycle ROE + 20% Cost of Equity (Ke) when ROE_TTM >= Ke
+    const rawHistoricalCycleRoePct =
+      cycStats?.normalizedMidCycleRoePct ??
+      stock.roeAvg5YPct ??
+      stock.roeAvg3YPct ??
+      (ttmRoePct + dynamicCostOfEquityPct) / 2;
+    const midCycleBenchmarkRoePct = Number(
+      (
+        Math.abs(rawHistoricalCycleRoePct - ttmRoePct) < 0.25 && ttmRoePct > dynamicCostOfEquityPct + 2.0
+          ? (ttmRoePct + dynamicCostOfEquityPct) / 2
+          : rawHistoricalCycleRoePct
+      ).toFixed(2)
+    );
+    const fadeAdjustedCyclicalRoePct = Number(
+      Math.max(
+        dynamicCostOfEquityPct + 0.15,
+        Math.min(
+          24.0,
+          0.40 * ttmRoePct + 0.40 * midCycleBenchmarkRoePct + 0.20 * dynamicCostOfEquityPct
+        )
+      ).toFixed(2)
+    );
+
     const midCycleNormalizedRoePct = Number(
       (isSubKeOrStructuralBreak
         ? anchoredEffectiveRoePct
-        : cycStats?.normalizedMidCycleRoePct ??
-          stock.roeAvg5YPct ??
-          stock.roeAvg3YPct ??
-          (ttmRoePct > 22.0
-            ? Math.max(10.0, Math.min(20.0, ttmRoePct * 0.72 + 12.5 * 0.28))
-            : Math.max(6.5, Math.min(20.0, ttmRoePct)))
+        : fadeAdjustedCyclicalRoePct
       ).toFixed(2)
     );
     const normalizedEps7YIdr = Math.max(
@@ -987,14 +1014,11 @@ export const ValuationEngine = {
       Math.round(
         isSubKeOrStructuralBreak
           ? (currentBvpsIdr * midCycleNormalizedRoePct) / 100
-          : stock.historicalEps7YAvgIdr ??
-              stock.epsAvg5YIdr ??
-              stock.epsAvg3YIdr ??
-              (currentBvpsIdr * midCycleNormalizedRoePct) / 100
+          : (currentBvpsIdr * fadeAdjustedCyclicalRoePct) / 100
       )
     );
     const rawNormalizedRoePct = Number(
-      Math.max(1.5, Math.min(24.0, (normalizedEps7YIdr / Math.max(1, currentBvpsIdr)) * 100)).toFixed(2)
+      Math.max(1.5, Math.min(24.0, fadeAdjustedCyclicalRoePct)).toFixed(2)
     );
     const normalizedRoePct = isSubKeOrStructuralBreak
       ? Number(Math.min(anchoredEffectiveRoePct, dynamicCostOfEquityPct - 0.20, rawNormalizedRoePct).toFixed(2))
@@ -1135,6 +1159,10 @@ export interface DynamicEnsembleWeightingResult {
   ensembleAntiJunkMultiplier: number;
   modelDispersion: number;
   isDispersionPenalized: boolean;
+  isMoatPersistenceConflict: boolean;
+  moatConflictSeverity: 'NONE' | 'MODERATE' | 'SEVERE';
+  fundamentalDivergencePct: number;
+  moatConflictReason?: string;
 }
 
 /**
@@ -1303,7 +1331,13 @@ export const DynamicEnsembleWeighter = {
       rimDisabled = false;
     }
 
-    // Step 3: Symmetric Outlier Filter (>40% deviation -> slash outlier weight to 5% and redistribute 95% proportionally)
+    // Step 3: Asymmetric Outlier Trimming & Moat Persistence Conflict Gate
+    // - 5% Outlier Trimming ONLY applies to historical market-multiple models (Leg 3: Hist PBV Band 5Y / Hist EV/EBITDA Band 5Y)
+    //   when they deviate extremely upward (bullish outlier >40% above primary fundamental consensus).
+    // - STRICTLY PROHIBITED to slash conservative fundamental models (SECTOR_PRIMARY / Justified PBV or MULTI_STAGE_RIM) to 5%.
+    // - When Justified PBV / Sector Primary and Multi-Stage RIM diverge by >35%, classify as Moat Persistence Conflict:
+    //   * 35% < gap <= 50% (MODERATE): RIM weight floor >= 30%, mandatory epistemic dispersion penalty, max Grade A-
+    //   * gap > 50% (SEVERE): RIM weight floor >= 35%, mandatory epistemic dispersion penalty, max Grade B
     const activeCandidatePrices = [
       wSector > 0 ? sectorPriceIdr : null,
       wRim > 0 ? rimPriceIdr : null,
@@ -1326,45 +1360,41 @@ export const DynamicEnsembleWeighter = {
         : Math.round((sortedPrices[midIdx - 1] + sortedPrices[midIdx]) / 2)
     );
 
-    const devSector = Math.abs(sectorPriceIdr - medianPriceIdr) / medianPriceIdr;
-    const devRim = Math.abs(rimPriceIdr - medianPriceIdr) / medianPriceIdr;
-    const devEvEbitda = Math.abs(relValPriceIdr - medianPriceIdr) / medianPriceIdr;
+    const activeFundamentalPrices = [
+      wSector > 0 && sectorPriceIdr > 0 ? sectorPriceIdr : null,
+      wRim > 0 && rimPriceIdr > 0 ? rimPriceIdr : null
+    ].filter((v): v is number => typeof v === 'number' && v > 0);
 
-    const sectorSlashed = wSector > 0 && devSector > 0.40;
-    const rimSlashed = wRim > 0 && devRim > 0.40;
-    const evEbitdaSlashed = wEvEbitda5Y > 0 && devEvEbitda > 0.40;
+    const fundamentalConsensusIdr =
+      activeFundamentalPrices.length > 0
+        ? Math.max(...activeFundamentalPrices)
+        : medianPriceIdr;
+
+    // Conservative fundamental models are NEVER slashed to 5%
+    const sectorSlashed = false;
+    const rimSlashed = false;
+
+    // Only historical market-multiple model (Leg 3) is trimmed to 5% when it is a bullish outlier >40% above fundamental consensus
+    const bullishDevEvEbitda =
+      (relValPriceIdr - fundamentalConsensusIdr) / Math.max(1, fundamentalConsensusIdr);
+    const evEbitdaSlashed = wEvEbitda5Y > 0 && bullishDevEvEbitda > 0.40;
 
     const outlierNames: string[] = [];
-    if (sectorSlashed) {
-      outlierNames.push(`${sectorLabel} (deviasi ${(devSector * 100).toFixed(0)}% > 40% → dipangkas ke 5%)`);
-    }
-    if (rimSlashed) {
-      outlierNames.push(`${rimLabel} (deviasi ${(devRim * 100).toFixed(0)}% > 40% → dipangkas ke 5%)`);
-    }
     if (evEbitdaSlashed) {
-      outlierNames.push(`${relValLabel} (deviasi ${(devEvEbitda * 100).toFixed(0)}% > 40% → dipangkas ke 5%)`);
+      outlierNames.push(
+        `${relValLabel} (bullish outlier +${(bullishDevEvEbitda * 100).toFixed(0)}% > +40% di atas konsensus fundamental Rp ${Math.round(fundamentalConsensusIdr).toLocaleString('id-ID')} → dipangkas ke 5%)`
+      );
     }
-
-    const outlierCount =
-      (sectorSlashed ? 1 : 0) + (rimSlashed ? 1 : 0) + (evEbitdaSlashed ? 1 : 0);
-    const nonOutlierActiveSum =
-      (!sectorSlashed ? wSector : 0) +
-      (!rimSlashed ? wRim : 0) +
-      (!evEbitdaSlashed ? wEvEbitda5Y : 0);
 
     let normSector: number;
     let normRim: number;
     let normEvEbitda: number;
 
-    if (outlierCount > 0 && nonOutlierActiveSum > 0) {
-      // Strictly cap each outlier model at 5% (0.05) and redistribute the remaining (1 - 0.05 * outlierCount) proportionally
-      const remainingPool = Math.max(0.10, 1.0 - 0.05 * outlierCount);
-      normSector = sectorSlashed
-        ? 0.05
-        : Number(((wSector / nonOutlierActiveSum) * remainingPool).toFixed(4));
-      normRim = rimSlashed
-        ? 0.05
-        : Number(((wRim / nonOutlierActiveSum) * remainingPool).toFixed(4));
+    if (evEbitdaSlashed && wSector + wRim > 0) {
+      const remainingPool = 0.95;
+      const fundSum = wSector + wRim;
+      normSector = Number(((wSector / fundSum) * remainingPool).toFixed(4));
+      normRim = Number(((wRim / fundSum) * remainingPool).toFixed(4));
       normEvEbitda = Number(Math.max(0, 1.0 - normSector - normRim).toFixed(4));
     } else {
       const rawSum = wSector + wRim + wEvEbitda5Y || 1;
@@ -1373,7 +1403,46 @@ export const DynamicEnsembleWeighter = {
       normEvEbitda = Number(Math.max(0, 1.0 - normSector - normRim).toFixed(4));
     }
 
-    // PART 2.3: Weighted Epistemic Dispersion (weighted standard deviation AFTER outlier trimming to 5% or 0%)
+    // Moat Persistence Conflict Detection (Divergence > 35% between Sector Primary / Justified PBV and Multi-Stage RIM)
+    const bothFundamentalsActive =
+      wSector > 0 && wRim > 0 && sectorPriceIdr > 0 && rimPriceIdr > 0;
+    const maxFundamentalPrice = bothFundamentalsActive
+      ? Math.max(1, Math.max(sectorPriceIdr, rimPriceIdr))
+      : 1;
+    const fundamentalDivergenceRatio = bothFundamentalsActive
+      ? Math.abs(sectorPriceIdr - rimPriceIdr) / maxFundamentalPrice
+      : 0;
+    const fundamentalDivergencePct = Number((fundamentalDivergenceRatio * 100).toFixed(1));
+    const isMoatPersistenceConflict = bothFundamentalsActive && fundamentalDivergenceRatio > 0.35;
+    const moatConflictSeverity: 'NONE' | 'MODERATE' | 'SEVERE' = !isMoatPersistenceConflict
+      ? 'NONE'
+      : fundamentalDivergenceRatio > 0.50
+      ? 'SEVERE'
+      : 'MODERATE';
+
+    let moatConflictReason: string | undefined;
+    if (isMoatPersistenceConflict) {
+      const requiredRimFloor = moatConflictSeverity === 'SEVERE' ? 0.35 : 0.30;
+      if (normRim < requiredRimFloor) {
+        const deficit = requiredRimFloor - normRim;
+        normRim = requiredRimFloor;
+        // Take deficit from Sector Primary first (preserving trimmed or active Leg 3 anchor proportionally)
+        if (normSector - deficit >= 0.20) {
+          normSector = Number((normSector - deficit).toFixed(4));
+        } else {
+          const otherSum = normSector + normEvEbitda || 1;
+          const rem = 1.0 - normRim;
+          normSector = Number(((normSector / otherSum) * rem).toFixed(4));
+        }
+        normEvEbitda = Number(Math.max(0, 1.0 - normSector - normRim).toFixed(4));
+      }
+      const maxGradeCapLabel =
+        moatConflictSeverity === 'SEVERE' ? 'B (WATCHLIST / HOLD)' : 'A- (SOLID VALUE)';
+      moatConflictReason = `[MOAT_PERSISTENCE_CONFLICT_${moatConflictSeverity}] Selisih fundamental antara ${sectorLabel} (Rp ${sectorPriceIdr.toLocaleString('id-ID')}) dan ${rimLabel} (Rp ${rimPriceIdr.toLocaleString('id-ID')}) mencapai ${fundamentalDivergencePct.toFixed(1)}% (> 35%): bobot RIM dipertahankan minimal ${Math.round(requiredRimFloor * 100)}% (aktual ${Math.round(normRim * 100)}%), penalti Epistemic Dispersion wajib aktif, dan Grade dibatasi maksimal di ${maxGradeCapLabel}.`;
+      confidenceNotes.push(moatConflictReason);
+    }
+
+    // PART 2.3: Weighted Epistemic Dispersion (weighted standard deviation AFTER asymmetric outlier trimming & RIM floor)
     const postTrimWeightedMean =
       normSector * sectorPriceIdr +
       normRim * rimPriceIdr +
@@ -1392,18 +1461,21 @@ export const DynamicEnsembleWeighter = {
     const outlierPenalizedLeg = outlierNames.length > 0 ? outlierNames.join(', ') : undefined;
     if (outlierPenalizedLeg) {
       confidenceNotes.push(
-        `Audit Epistemic Dispersion (Outlier >40% → Bobot Dipangkas ke 5% & Redistribusi Proporsional 95%): ${outlierPenalizedLeg}`
+        `Asymmetric Bullish Multiple Trimming (Multiple Historis >+40% di atas Fundamental → Bobot Dipangkas ke 5% & Redistribusi Proporsional 95%): ${outlierPenalizedLeg}`
       );
     }
 
-    // FASE 3: Continuous dispersion penalty starts at delta > 0.15; outlier flag alone never forces a cliff penalty
-    const continuousDispersionPts = Math.round(
+    // FASE 3 + Moat Persistence Conflict: Continuous dispersion penalty starts at delta > 0.15, with mandatory floor when Moat Conflict is active
+    const rawContinuousPts = Math.round(
       Math.min(15.0, Math.max(0, (modelDispersion - 0.15) * 31.5))
     );
-    const isDispersionPenalized = continuousDispersionPts > 0;
+    const mandatoryMoatConflictMinPts =
+      moatConflictSeverity === 'SEVERE' ? 10 : moatConflictSeverity === 'MODERATE' ? 6 : 0;
+    const continuousDispersionPts = Math.max(rawContinuousPts, mandatoryMoatConflictMinPts);
+    const isDispersionPenalized = continuousDispersionPts > 0 || isMoatPersistenceConflict;
     if (isDispersionPenalized) {
       confidenceNotes.push(
-        `P2.3 Weighted Epistemic Uncertainty: Dispersi Terbobot ${(modelDispersion * 100).toFixed(1)}% → Penalti Kontinu -${continuousDispersionPts} pts`
+        `P2.3 Weighted Epistemic Uncertainty: Dispersi Terbobot ${(modelDispersion * 100).toFixed(1)}%${isMoatPersistenceConflict ? ` (Moat Conflict ${fundamentalDivergencePct.toFixed(1)}%)` : ''} → Penalti -${continuousDispersionPts} pts`
       );
     }
 
@@ -1493,7 +1565,11 @@ export const DynamicEnsembleWeighter = {
       ocfHealthyThreshold: ocfPolicy.ocfHealthyThreshold,
       ensembleAntiJunkMultiplier,
       modelDispersion,
-      isDispersionPenalized
+      isDispersionPenalized,
+      isMoatPersistenceConflict,
+      moatConflictSeverity,
+      fundamentalDivergencePct,
+      moatConflictReason
     };
   }
 };

@@ -54,6 +54,7 @@ export interface SectorMethodologyInput {
   grossProfitabilityToAssetsPct: number;
   ocfToNetIncomeRatio: number;
   debtToEquityRatio: number;
+  beta1Y?: number;
   capexToDaRatio: number;
   totalShareholderYieldPct: number;
   forwardDividendYieldPct: number;
@@ -326,6 +327,7 @@ export function resolveSectorMethodologyProfile(
     grossProfitabilityToAssetsPct: input.grossProfitabilityToAssetsPct,
     ocfToNetIncomeRatio: input.ocfToNetIncomeRatio,
     debtToEquityRatio: input.debtToEquityRatio,
+    beta1Y: input.beta1Y,
     capexToDaRatio: input.capexToDaRatio,
     hasVerifiedCapexAndDa: input.hasVerifiedCapexAndDa,
     isCoreFundamentalsSeed: input.isCoreFundamentalsSeed,

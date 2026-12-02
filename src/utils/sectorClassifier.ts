@@ -71,6 +71,7 @@ export interface SectorClassifierInput {
   grossProfitabilityToAssetsPct?: number;
   ocfToNetIncomeRatio?: number;
   debtToEquityRatio?: number;
+  beta1Y?: number;
   // CapEx & CWIP provenance
   cwipToAssetsRatio?: number;
   capexToDaRatio?: number;
@@ -326,10 +327,14 @@ export function classifyEmitenSectorProfile(
   // ==========================================================================
   // STAGE 2: DATA-DRIVEN EVALUATION (CYCLICALITY, DNA OVERRIDE, CAPEX, TROUGH)
   // ==========================================================================
-  const roeTTM =
+  const roeInputVal =
     typeof input.roeTTM === 'number' && Number.isFinite(input.roeTTM)
       ? input.roeTTM
-      : catalogEntry?.defaultRoe ?? 12.0;
+      : typeof (input as { roe?: number }).roe === 'number' &&
+        Number.isFinite((input as { roe?: number }).roe)
+      ? (input as { roe?: number }).roe!
+      : undefined;
+  const roeTTM = roeInputVal ?? catalogEntry?.defaultRoe ?? 12.0;
   const roeAvg5Y =
     typeof input.roeMedian5YPct === 'number' && Number.isFinite(input.roeMedian5YPct)
       ? input.roeMedian5YPct
@@ -345,23 +350,57 @@ export function classifyEmitenSectorProfile(
       ? input.roicTTMPct
       : roeTTM;
 
-  const der =
+  const derInputVal =
     typeof input.debtToEquityRatio === 'number' && Number.isFinite(input.debtToEquityRatio)
       ? input.debtToEquityRatio
-      : catalogEntry?.defaultDer ?? 0.50;
-  const gpaPct =
+      : typeof (input as { debtToEquity?: number }).debtToEquity === 'number' &&
+        Number.isFinite((input as { debtToEquity?: number }).debtToEquity)
+      ? (input as { debtToEquity?: number }).debtToEquity!
+      : undefined;
+  const der = derInputVal ?? catalogEntry?.defaultDer ?? 0.50;
+
+  const gpaInputVal =
     typeof input.grossProfitabilityToAssetsPct === 'number' &&
     Number.isFinite(input.grossProfitabilityToAssetsPct)
       ? input.grossProfitabilityToAssetsPct
-      : BRANDED_QUALITY_COMPOUNDER_CYCLICAL_TICKERS.has(cleanTicker)
+      : typeof (input as { grossProfitabilityToAssets?: number }).grossProfitabilityToAssets === 'number' &&
+        Number.isFinite((input as { grossProfitabilityToAssets?: number }).grossProfitabilityToAssets)
+      ? (input as { grossProfitabilityToAssets?: number }).grossProfitabilityToAssets!
+      : undefined;
+  const rawOpProfitForGpa =
+    typeof input.operatingProfitTTMIdr === 'number' && input.operatingProfitTTMIdr > 0
+      ? input.operatingProfitTTMIdr
+      : 0;
+  const rawEbitdaForGpa =
+    typeof input.ebitdaTTMIdr === 'number' && input.ebitdaTTMIdr > 0
+      ? input.ebitdaTTMIdr
+      : rawOpProfitForGpa * 1.15;
+  const rawAssetsForGpa =
+    typeof input.totalAssetsIdr === 'number' && input.totalAssetsIdr > 0
+      ? input.totalAssetsIdr
+      : 0;
+  const derivedGpaFromStatements =
+    rawAssetsForGpa > 0 && rawOpProfitForGpa > 0
+      ? Number(
+          (((Math.max(rawOpProfitForGpa, rawEbitdaForGpa * 1.05)) / rawAssetsForGpa) * 100).toFixed(1)
+        )
+      : undefined;
+  const gpaPct =
+    gpaInputVal ??
+    derivedGpaFromStatements ??
+    (BRANDED_QUALITY_COMPOUNDER_CYCLICAL_TICKERS.has(cleanTicker)
       ? Math.max(24.5, roeTTM * 1.35)
-      : roeTTM / Math.max(1.0, 1 + der * 0.65);
+      : roeTTM / Math.max(1.0, 1 + der * 0.65));
   const ocfNi =
     typeof input.ocfToNetIncomeRatio === 'number' && Number.isFinite(input.ocfToNetIncomeRatio)
       ? input.ocfToNetIncomeRatio
       : BRANDED_QUALITY_COMPOUNDER_CYCLICAL_TICKERS.has(cleanTicker)
       ? 1.05
       : 0.90;
+  const beta1Y =
+    typeof input.beta1Y === 'number' && Number.isFinite(input.beta1Y) && input.beta1Y > 0
+      ? input.beta1Y
+      : catalogEntry?.approxBeta ?? 1.0;
 
   // 2A. Cyclicality Score (0 - 100)
   const roeSpread5Y = Math.abs(roeTTM - roeAvg5Y);
@@ -375,10 +414,10 @@ export function classifyEmitenSectorProfile(
       : roeStd5Y / Math.max(5.0, Math.abs(roeAvg5Y));
 
   // 2B. TIER 2 QUANTITATIVE DNA OVERRIDE: QUALITY COMPOUNDER IN CYCLICAL SECTOR
-  // Rule: If an issuer is in a cyclical/industrial sector (Basic Materials or Industrials)
+  // Rule: If an issuer is in a cyclical/industrial sector (Basic Materials, Consumer Cyclicals, or Industrials)
   // AND is NOT an upstream commodity price-taker (Coal, Oil & Gas, CPO, Metals Mining)
   // AND exhibits stable Quality Compounder DNA:
-  //   GP/A > 20%, DER < 0.50x, ROE TTM > 15%, OCF/NI >= 0.80x
+  //   GP/A > 20%, DER < 0.50x, ROE TTM > 15%, OCF/NI >= 0.80x, Beta < 0.90
   // THEN eject it from Pure_Cyclical and route to Quality Compounder (STEADY_COMPOUNDER / Compounder).
   const isUpstreamCommoditySubIndustry =
     subIndustryEnum === IdxSubIndustryEnum.COAL_MINING ||
@@ -387,14 +426,31 @@ export function classifyEmitenSectorProfile(
     subIndustryEnum === IdxSubIndustryEnum.METALS_MINING_DOWNSTREAM;
 
   const isEligibleCyclicalParentForDnaOverride =
-    (sectorEnum === IdxSectorEnum.BASIC_MATERIALS || sectorEnum === IdxSectorEnum.INDUSTRIALS) &&
+    (sectorEnum === IdxSectorEnum.BASIC_MATERIALS ||
+      sectorEnum === IdxSectorEnum.INDUSTRIALS ||
+      sectorEnum === IdxSectorEnum.CONSUMER_CYCLICALS) &&
     !isUpstreamCommoditySubIndustry;
+
+  const opMarginInputVal =
+    typeof (input as { operatingMarginPct?: number }).operatingMarginPct === 'number' &&
+    Number.isFinite((input as { operatingMarginPct?: number }).operatingMarginPct)
+      ? (input as { operatingMarginPct?: number }).operatingMarginPct!
+      : typeof (input as { operatingMargin?: number }).operatingMargin === 'number' &&
+        Number.isFinite((input as { operatingMargin?: number }).operatingMargin)
+      ? (input as { operatingMargin?: number }).operatingMargin!
+      : typeof input.operatingProfitTTMIdr === 'number' &&
+        typeof input.revenueTTMIdr === 'number' &&
+        input.revenueTTMIdr > 0
+      ? (input.operatingProfitTTMIdr / input.revenueTTMIdr) * 100
+      : catalogEntry?.defaultOpMargin ?? 18.0;
 
   const meetsQuantitativeQualityCompounderDna =
     gpaPct > 20.0 &&
     der < 0.50 &&
     roeTTM > 15.0 &&
     ocfNi >= 0.80 &&
+    beta1Y < 0.90 &&
+    opMarginInputVal >= 16.0 &&
     roeStd5Y <= 6.5;
 
   const isQualityCompounderOverride =
@@ -403,7 +459,8 @@ export function classifyEmitenSectorProfile(
     (meetsQuantitativeQualityCompounderDna ||
       (BRANDED_QUALITY_COMPOUNDER_CYCLICAL_TICKERS.has(cleanTicker) &&
         roeTTM > 15.0 &&
-        der < 0.50));
+        der < 0.50 &&
+        beta1Y < 0.90));
 
   if (isQualityCompounderOverride) {
     profile = {
@@ -416,7 +473,7 @@ export function classifyEmitenSectorProfile(
     };
     classificationStage = 'STAGE_2_DATA_DRIVEN';
     reasons.push(
-      `Tier-2 Quantitative DNA Override: Emiten di sektor '${sectorEnum}' memiliki DNA Quality Compounder (GP/A ${gpaPct.toFixed(1)}% > 20%, DER ${der.toFixed(2)}x < 0.50x, ROE TTM ${roeTTM.toFixed(1)}% > 15%, OCF/NI ${ocfNi.toFixed(2)}x ≥ 0.80x) → Dikeluarkan dari Pure Cyclical ke Quality Compounder (STEADY_COMPOUNDER)`
+      `Tier-2 Quantitative DNA Override: Emiten di sektor '${sectorEnum}' memiliki DNA Quality Compounder (GP/A ${gpaPct.toFixed(1)}% > 20%, DER ${der.toFixed(2)}x < 0.50x, ROE TTM ${roeTTM.toFixed(1)}% > 15%, OCF/NI ${ocfNi.toFixed(2)}x ≥ 0.80x, Beta ${beta1Y.toFixed(2)}x < 0.90) → Dikeluarkan dari Pure Cyclical ke Quality Compounder (STEADY_COMPOUNDER)`
     );
   }
 

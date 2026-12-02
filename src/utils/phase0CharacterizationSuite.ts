@@ -202,7 +202,7 @@ export function buildPhase0CharacterizationFixtures(): Array<{
       ...base,
       fundamentalsSource: 'LIVE_YAHOO_API',
       priceSource: 'LIVE_YAHOO_API',
-      rfLastUpdated: '2026-11-24',
+      rfLastUpdated: new Date().toISOString().slice(0, 10),
       sharesOutstanding: shares,
       equityAttributableIdr: equityIdr,
       netIncomeTTMIdr: netIncomeIdr,

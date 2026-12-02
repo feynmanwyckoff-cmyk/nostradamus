@@ -2209,6 +2209,7 @@ function computeMultiStageResidualIncomeValue(params: {
   gpaPct: number;
   ocfToNi: number;
   der: number;
+  beta1Y?: number;
   accrualPenaltyScore: number;
   hscDiscountMultiplier: number;
   effectiveModule?: 'Compounder' | 'Capex_Aggressor' | 'Pure_Cyclical';
@@ -2228,6 +2229,7 @@ function computeMultiStageResidualIncomeValue(params: {
     gpaPct,
     ocfToNi,
     der,
+    beta1Y,
     accrualPenaltyScore,
     hscDiscountMultiplier,
     effectiveModule
@@ -2240,11 +2242,14 @@ function computeMultiStageResidualIncomeValue(params: {
     gpaPct,
     ocfToNi,
     accrualPenaltyScore,
-    effectiveModule
+    effectiveModule,
+    roeTTM: roePct,
+    costOfEquityKePct: kePct,
+    der,
+    beta1Y
   });
   const rimFadeYears = sectorOmega.rimFadeYears;
   const rimPersistenceOmega = sectorOmega.rimPersistenceOmega;
-  void der;
 
   // Context-aware cash-adjusted sustainable starting ROE and terminal equilibrium ROE:
   // HARD MATHEMATICAL INVARIANT (PART A.1):
@@ -3105,7 +3110,11 @@ export function evaluateJoeliardiOosFundamental(
     explicitMarketRegime ??
     computeMarketRegime(undefined, 18.0, macroIndicators).status;
 
-  const isSbnMacroProxy = sbnFreshness.source === 'PROXY_FORMULA';
+  const hasExplicitStockRfDate =
+    typeof stock.rfLastUpdated === 'string' && stock.rfLastUpdated.trim().length > 0;
+  const isSbnMacroProxy =
+    stock.isSbnMacroProxy === true ||
+    (sbnFreshness.source === 'PROXY_FORMULA' && !hasExplicitStockRfDate);
   const prelimBaseFundSource: DataSourceType = stock.fundamentalsSource ?? 'HARDCODED_SEED';
   const prelimRevSource: DataSourceType =
     userFundOverride?.revenueTTMIdr && userFundOverride.revenueTTMIdr > 0
@@ -3142,7 +3151,7 @@ export function evaluateJoeliardiOosFundamental(
 
   const resolvedRfLastUpdated: string | null = isSbnMacroProxy
     ? null
-    : sbnFreshness.asOfDate ?? stock.rfLastUpdated ?? null;
+    : stock.rfLastUpdated ?? sbnFreshness.asOfDate ?? null;
 
   const rawTickerData = buildRawTickerDataFromStock({
     stock: {
@@ -3311,6 +3320,16 @@ export function evaluateJoeliardiOosFundamental(
     preTaxIncomeTTM: stock.preTaxIncomeTTMIdr
   });
 
+  const rawYieldForDprCheck = Math.max(
+    Number(stock.dividendYieldPct) || 0,
+    Number(stock.forwardDividendYieldPct) || 0,
+    rawForwardDividendYieldPct
+  );
+  const trueImpliedDprFromYieldPct =
+    estimatedEpsIdr > 0 && rawYieldForDprCheck > 0
+      ? Number(((((price * rawYieldForDprCheck) / 100) / estimatedEpsIdr) * 100).toFixed(1))
+      : rawHistoricalDpr3YPct;
+
   const thinEquityReport = detectThinEquityAndOneOff({
     roeTtmPct: ttmRoeBasisPct,
     equityAttributableIdr: rawTickerData.equityAttributable ?? 0,
@@ -3318,8 +3337,8 @@ export function evaluateJoeliardiOosFundamental(
     debtToEquityRatio: der,
     roicTtmPct: (rawTickerData.roicTTM ?? ttmRoeBasisPct / 100) * 100,
     operatingProfitTTMIdr: rawTickerData.operatingProfitTTM,
-    rawDprPct: rawHistoricalDpr3YPct,
-    rawDividendYieldPct: rawForwardDividendYieldPct,
+    rawDprPct: Math.max(rawHistoricalDpr3YPct, trueImpliedDprFromYieldPct),
+    rawDividendYieldPct: rawYieldForDprCheck,
     netIncomeYoYPct: rawTickerData.netIncomeYoYPct,
     operatingProfitYoYPct: rawTickerData.operatingProfitYoYPct,
     revenueYoYPct: stock.revenueGrowthYoYPct
@@ -3388,6 +3407,7 @@ export function evaluateJoeliardiOosFundamental(
     grossProfitabilityToAssetsPct: grossProfitabilityToAssets,
     ocfToNetIncomeRatio,
     debtToEquityRatio: der,
+    beta1Y: stock.beta1Y,
     capexToDaRatio: syncedCapexToDaRatio,
     totalShareholderYieldPct,
     forwardDividendYieldPct,
@@ -3431,7 +3451,8 @@ export function evaluateJoeliardiOosFundamental(
 
   const isCyclicalRegimeForRoe =
     !isTier2QualityCompounderOverride &&
-    (activeProfile.normalizationPolicy === 'MID_CYCLE_7_10Y' ||
+    (effectiveModule === 'Pure_Cyclical' ||
+      activeProfile.normalizationPolicy === 'MID_CYCLE_7_10Y' ||
       sectorProfile.regime === 'CYCLICAL_COMMODITIES');
 
   const anchoredRoeBasis = computeAnchoredEffectiveRoe({
@@ -3447,7 +3468,7 @@ export function evaluateJoeliardiOosFundamental(
     ttmRoeBasisPct < dynamicCostOfEquityPct
       ? anchoredRoeBasis.effectiveModelRoePct
       : isCyclicalRegimeForRoe
-      ? Math.min(ttmRoeBasisPct, Math.max(6.0, histRoe5YPct * 1.08))
+      ? anchoredRoeBasis.effectiveModelRoePct
       : activeProfile.normalizationPolicy === 'MEDIAN_5Y'
       ? anchoredRoeBasis.effectiveModelRoePct
       : activeProfile.normalizationPolicy === 'MIN_TTM_AVG3Y' && !isTier2QualityCompounderOverride
@@ -3540,6 +3561,7 @@ export function evaluateJoeliardiOosFundamental(
     gpaPct: sectorProfile.isGpaBypassed ? 22.0 : grossProfitabilityToAssets,
     ocfToNi: sectorProfile.isOcfNiAccrualBypassed ? 1.05 : ocfToNetIncomeRatio,
     der: sectorProfile.isCorporateDerBypassed ? 0.45 : der,
+    beta1Y: stock.beta1Y,
     accrualPenaltyScore,
     hscDiscountMultiplier: hscDiscountMultiplier * effectiveCatalystMultiplier,
     effectiveModule
@@ -4282,7 +4304,10 @@ export function evaluateJoeliardiOosFundamental(
       dynamicEnsemble.legs[2].weight
     ],
     rawConvictionScore,
-    isOutlierEnsembleActive: Boolean(dynamicEnsemble.outlierPenalizedLeg)
+    isOutlierEnsembleActive: Boolean(dynamicEnsemble.outlierPenalizedLeg),
+    isMoatPersistenceConflict: dynamicEnsemble.isMoatPersistenceConflict,
+    moatConflictSeverity: dynamicEnsemble.moatConflictSeverity,
+    fundamentalDivergencePct: dynamicEnsemble.fundamentalDivergencePct
   });
 
   // Closing Finding F2 + PART 4.1: Unified Beta, Strict Inverse-Vol Cap, Risk-Aligned Tranche Split & Unclamped ATR Stop
@@ -4306,6 +4331,10 @@ export function evaluateJoeliardiOosFundamental(
     isIlliquidExitTrap,
     upsideDownsidePct,
     unclampedAtrStop: true,
+    sectorPrimaryFairValueIdr: sectorSpecificFairValueIdr,
+    rimFairValueIdr,
+    isMoatPersistenceConflict: dynamicEnsemble.isMoatPersistenceConflict,
+    moatConflictSeverity: dynamicEnsemble.moatConflictSeverity,
     tickRounder: roundToIdxTick
   });
 
@@ -4755,7 +4784,8 @@ export function evaluateJoeliardiOosFundamental(
     preserveLegacySolidValueForStaleRf: false,
     isDataLagSuspected: earningsLagReport.isDataLagSuspected,
     isIlliquidExitTrap,
-    upsideDownsidePct
+    upsideDownsidePct,
+    moatConflictSeverity: dynamicEnsemble.moatConflictSeverity
   });
   const isGradeAboveC =
     rawGrade === 'A+ (CORE CONVICTION)' ||
@@ -4789,6 +4819,21 @@ export function evaluateJoeliardiOosFundamental(
     riskSizingResult.adjustedConvictionScore = sectorProfile.maxAllowedScoreBySectorData ?? 74;
   }
 
+  // Enforce Moat Persistence Conflict Score & Grade Cap:
+  // - SEVERE (>50% gap): max Grade B (score <= 74)
+  // - MODERATE (35%-50% gap): max Grade A- (score <= 79)
+  if (
+    dynamicEnsemble.moatConflictSeverity === 'SEVERE' &&
+    riskSizingResult.adjustedConvictionScore > 74
+  ) {
+    riskSizingResult.adjustedConvictionScore = 74;
+  } else if (
+    dynamicEnsemble.moatConflictSeverity === 'MODERATE' &&
+    riskSizingResult.adjustedConvictionScore > 79
+  ) {
+    riskSizingResult.adjustedConvictionScore = 79;
+  }
+
   const isSeverelyOvervaluedOrAvoid =
     !earningsLagReport.isDataLagSuspected &&
     (upsideDownsidePct <= -30.0 || riskSizingResult.adjustedConvictionScore < 50);
@@ -4803,8 +4848,15 @@ export function evaluateJoeliardiOosFundamental(
     ? 'C (SEED CAPPED)'
     : sectorProfile.isGradeCappedAtCByUnprofitableTech && isGradeAboveC
     ? 'C (SPECULATIVE)'
-    : isCappedAtGradeBByIncompleteSectorData && isGradeA
+    : (isCappedAtGradeBByIncompleteSectorData ||
+        dynamicEnsemble.moatConflictSeverity === 'SEVERE') &&
+      isGradeA
     ? 'B (WATCHLIST / HOLD)'
+    : dynamicEnsemble.moatConflictSeverity === 'MODERATE' &&
+      (rawGrade === 'A+ (CORE CONVICTION)' ||
+        rawGrade === 'A (CORE CONVICTION)' ||
+        rawGrade === 'A (SOLID VALUE)')
+    ? 'A- (SOLID VALUE)'
     : rawGrade;
 
   riskSizingResult.finalConvictionGrade = convictionGrade;
@@ -4837,7 +4889,52 @@ export function evaluateJoeliardiOosFundamental(
     }
   }
 
-  const finalConvictionScore = riskSizingResult.adjustedConvictionScore;
+  // HARD GATE FOR ALLOCATION > 8.5%:
+  // Even after any post-sizing grade overrides, strictly enforce that allocation > 8.5% (up to 10.0%)
+  // is ONLY permitted when convictionGrade === 'A+ (CORE CONVICTION)' AND both primary fundamental
+  // models (sectorSpecificFairValueIdr and rimFairValueIdr) sit above market price with no Moat Conflict.
+  const anyPrimaryFundBelowMarketPrice =
+    sectorSpecificFairValueIdr <= price || rimFairValueIdr <= price;
+  if (anyPrimaryFundBelowMarketPrice) {
+    const dynDivergentCap =
+      convictionGrade === 'A+ (CORE CONVICTION)' ||
+      convictionGrade === 'A (CORE CONVICTION)'
+        ? 8.0
+        : convictionGrade === 'A- (SOLID VALUE)' ||
+          convictionGrade === 'A (SOLID VALUE)'
+        ? 7.25
+        : 6.5;
+    if (riskSizingResult.finalMaxAllocationPct > dynDivergentCap) {
+      riskSizingResult.finalMaxAllocationPct = dynDivergentCap;
+    }
+  } else if (dynamicEnsemble.moatConflictSeverity === 'SEVERE') {
+    if (riskSizingResult.finalMaxAllocationPct > 6.5) {
+      riskSizingResult.finalMaxAllocationPct = 6.5;
+    }
+  } else if (dynamicEnsemble.moatConflictSeverity === 'MODERATE') {
+    if (riskSizingResult.finalMaxAllocationPct > 8.0) {
+      riskSizingResult.finalMaxAllocationPct = 8.0;
+    }
+  } else if (convictionGrade !== 'A+ (CORE CONVICTION)' && riskSizingResult.finalMaxAllocationPct > 8.5) {
+    riskSizingResult.finalMaxAllocationPct = 8.5;
+  } else if (riskSizingResult.finalMaxAllocationPct > 10.0) {
+    riskSizingResult.finalMaxAllocationPct = 10.0;
+  }
+
+  // Re-synchronize Tranche 1 & Tranche 2 allocations after any post-cap adjustment
+  const syncedT1Share = riskSizingResult.tranche1SharePct ?? 50;
+  const syncedT2Share = riskSizingResult.tranche2SharePct ?? Math.max(0, 100 - syncedT1Share);
+  riskSizingResult.tranche1AllocationPct = Number(
+    ((riskSizingResult.finalMaxAllocationPct * syncedT1Share) / 100).toFixed(2)
+  );
+  riskSizingResult.tranche2AllocationPct = Number(
+    Math.max(0, riskSizingResult.finalMaxAllocationPct - riskSizingResult.tranche1AllocationPct).toFixed(2)
+  );
+
+  // Single Source of Truth Canonical Conviction Score (100% identical across Header, Summary Box, and PDF)
+  const finalConvictionScore = Math.round(riskSizingResult.adjustedConvictionScore);
+  riskSizingResult.adjustedConvictionScore = finalConvictionScore;
+  dispersionPenalty.adjustedConvictionScore = finalConvictionScore;
   const totalConvictionScore = finalConvictionScore;
 
   // ============================================================================
@@ -4856,10 +4953,8 @@ export function evaluateJoeliardiOosFundamental(
   const maxBarbellCapPct = Number(riskSizingResult.finalMaxAllocationPct.toFixed(2));
   const tranche1Pct = Number(riskSizingResult.tranche1AllocationPct.toFixed(2));
   const tranche2Pct = Number(riskSizingResult.tranche2AllocationPct.toFixed(2));
-  const tranche1SharePct =
-    riskSizingResult.tranche1SharePct ??
-    Math.round((tranche1Pct / Math.max(0.01, maxBarbellCapPct)) * 100);
-  const tranche2SharePct = riskSizingResult.tranche2SharePct ?? Math.max(0, 100 - tranche1SharePct);
+  const tranche1SharePct = syncedT1Share;
+  const tranche2SharePct = syncedT2Share;
 
   const executionThesis = resolveExecutionThesis({
     score: totalConvictionScore,
@@ -5128,19 +5223,8 @@ export function evaluateJoeliardiOosFundamental(
     tacticalOverlay
   };
 
-  // Quantedge Systematic Score & Conflict-Free Verdict (Action Lock enforced)
-  const quantedgeSystematicScore = Math.round(
-    Math.max(
-      12,
-      Math.min(
-        99,
-        0.35 * valuationSafetyScore +
-          0.35 * businessQualityScore +
-          0.30 * oosQuantRobustnessScore -
-          riskSizingResult.dispersionPenaltyPts
-      )
-    )
-  );
+  // Quantedge Systematic Score & Conflict-Free Verdict (Locked 100% to canonical finalConvictionScore SSOT)
+  const quantedgeSystematicScore = finalConvictionScore;
   const quantedgeAlphaVerdict =
     stock.isHscFlagged
       ? 'AVOID / HSC MICROSTRUCTURE RISK'

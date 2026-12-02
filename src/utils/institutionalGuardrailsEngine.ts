@@ -1363,6 +1363,9 @@ export interface DispersionPenaltyInput {
    * so a single trimmed historical outlier leg no longer penalizes high-conviction compounders.
    */
   postTrimWeights?: number[];
+  isMoatPersistenceConflict?: boolean;
+  moatConflictSeverity?: 'NONE' | 'MODERATE' | 'SEVERE';
+  fundamentalDivergencePct?: number;
 }
 
 export interface DispersionPenaltyOutput {
@@ -1377,6 +1380,9 @@ export interface DispersionPenaltyOutput {
   tranche1ScalingFactor: number;  // 0.35 (35% of max allocation) when dispersion > 0.40, else 0.50
   fairValueRangeIdr: [number, number];
   penaltyReason?: string;
+  isMoatPersistenceConflict?: boolean;
+  moatConflictSeverity?: 'NONE' | 'MODERATE' | 'SEVERE';
+  fundamentalDivergencePct?: number;
 }
 
 export function applyDispersionPenalty(
@@ -1443,15 +1449,52 @@ export function applyDispersionPenalty(
     );
   }
 
+  // Detect Moat Persistence Conflict between primary fundamental legs (index 0: Sector Primary / Justified PBV, index 1: Multi-Stage RIM)
+  const leg0Fund = rawPairs[0]?.val ?? 0;
+  const leg1Rim = rawPairs[1]?.val ?? 0;
+  const computedFundGapRatio =
+    leg0Fund > 0 && leg1Rim > 0
+      ? Math.abs(leg0Fund - leg1Rim) / Math.max(1, Math.max(leg0Fund, leg1Rim))
+      : 0;
+  const fundamentalDivergencePct =
+    typeof input.fundamentalDivergencePct === 'number'
+      ? input.fundamentalDivergencePct
+      : Number((computedFundGapRatio * 100).toFixed(1));
+  const isMoatPersistenceConflict =
+    input.isMoatPersistenceConflict !== undefined
+      ? input.isMoatPersistenceConflict
+      : fundamentalDivergencePct > 35.0;
+  const moatConflictSeverity: 'NONE' | 'MODERATE' | 'SEVERE' =
+    input.moatConflictSeverity ??
+    (!isMoatPersistenceConflict
+      ? 'NONE'
+      : fundamentalDivergencePct > 50.0
+      ? 'SEVERE'
+      : 'MODERATE');
+
   // Continuous linear ramp starting at delta_0 = 0.15 up to 15.0 pts at delta = 0.626
+  // + Mandatory Epistemic Dispersion Penalty floor when Moat Persistence Conflict (>35% gap between Justified PBV and RIM) is active
   const rawContinuousPenalty = Math.min(15.0, Math.max(0, (modelDispersion - 0.15) * 31.5));
-  const continuousPenaltyPts = Number(rawContinuousPenalty.toFixed(2));
-  const dispersionPenaltyPts = Math.round(rawContinuousPenalty);
-  const isHighDispersionRegime = modelDispersion > 0.40;
-  const isDispersionPenalized = dispersionPenaltyPts > 0;
+  const moatConflictPenaltyFloor =
+    moatConflictSeverity === 'SEVERE'
+      ? 10.0
+      : moatConflictSeverity === 'MODERATE'
+      ? 6.0
+      : 0;
+  const effectiveContinuousPenalty = Math.max(rawContinuousPenalty, moatConflictPenaltyFloor);
+  const continuousPenaltyPts = Number(effectiveContinuousPenalty.toFixed(2));
+  const dispersionPenaltyPts = Math.round(effectiveContinuousPenalty);
+  const isHighDispersionRegime = modelDispersion > 0.40 || isMoatPersistenceConflict;
+  const isDispersionPenalized = dispersionPenaltyPts > 0 || isMoatPersistenceConflict;
 
   let penaltyReason: string | undefined;
-  if (isDispersionPenalized) {
+  if (isMoatPersistenceConflict) {
+    const gradeCapText =
+      moatConflictSeverity === 'SEVERE'
+        ? 'Grade dibatasi maksimal di B (WATCHLIST / HOLD)'
+        : 'Grade dibatasi maksimal di A- (SOLID VALUE)';
+    penaltyReason = `[MOAT_PERSISTENCE_CONFLICT_${moatConflictSeverity}] Konflik Persistensi Moat (Epistemic Risk Nyata): Selisih antara Justified PBV / Modul Sektor (Rp ${Math.round(leg0Fund).toLocaleString('id-ID')}) dan Multi-Stage RIM (Rp ${Math.round(leg1Rim).toLocaleString('id-ID')}) mencapai ${fundamentalDivergencePct.toFixed(1)}% (> 35%). Dikenakan penalti Epistemic Dispersion wajib -${dispersionPenaltyPts} poin (${continuousPenaltyPts.toFixed(2)} pts), ${gradeCapText}, dan porsi Tranche 1 dibatasi maksimal 35% hingga dispersi fundamental mereda.`;
+  } else if (isDispersionPenalized) {
     penaltyReason = `[EPISTEMIC_DISPERSION_PENALTY] Dispersi tertimbang (post-trimming) antar-model valuasi intrinsik sebesar ${(
       modelDispersion * 100
     ).toFixed(1)}% (Rentang Wajar Rp ${Math.round(minVal).toLocaleString(
@@ -1483,7 +1526,10 @@ export function applyDispersionPenalty(
     adjustedConvictionScore,
     tranche1ScalingFactor: isHighDispersionRegime ? 0.35 : 0.60,
     fairValueRangeIdr: [Math.round(minVal), Math.round(maxVal)],
-    penaltyReason
+    penaltyReason,
+    isMoatPersistenceConflict,
+    moatConflictSeverity,
+    fundamentalDivergencePct
   };
 }
 
@@ -1502,6 +1548,7 @@ export function resolveConvictionGrade(
     sanityStatus?: SanityReport['status'];
     isRfStale?: boolean;
     preserveLegacySolidValueForStaleRf?: boolean;
+    moatConflictSeverity?: 'NONE' | 'MODERATE' | 'SEVERE';
   }
 ): RiskSizingResult['finalConvictionGrade'] {
   if (options?.isHscFlagged) {
@@ -1530,6 +1577,15 @@ export function resolveConvictionGrade(
     options?.sanityStatus === 'SEED_WARN'
   ) {
     return 'C (SEED CAPPED)';
+  }
+  // Moat Persistence Conflict Cap:
+  // - SEVERE (>50% gap between Justified PBV and RIM): max Grade B (WATCHLIST / HOLD)
+  // - MODERATE (35%-50% gap between Justified PBV and RIM): max Grade A- (SOLID VALUE)
+  if (options?.moatConflictSeverity === 'SEVERE' && score >= 65) {
+    return 'B (WATCHLIST / HOLD)';
+  }
+  if (options?.moatConflictSeverity === 'MODERATE' && score >= 75) {
+    return 'A- (SOLID VALUE)';
   }
   if (score >= 85 && !options?.isRfStale) {
     return 'A+ (CORE CONVICTION)';
@@ -1728,6 +1784,10 @@ export interface VolatilitySizingAndStopInput {
   maxArchetypeAllocationPct?: number; // Optional SectorProfile sizing cap
   stopLossBandPct?: [number, number]; // Optional SectorProfile stop band [minPct, maxPct]
   unclampedAtrStop?: boolean;     // PART 4.1: When true, uses pure 2.25x-2.5x ATR stop without artificial upper clamping
+  sectorPrimaryFairValueIdr?: number; // Primary fundamental model 1 (Justified PBV / Sector Primary)
+  rimFairValueIdr?: number;           // Primary fundamental model 2 (Multi-Stage RIM)
+  isMoatPersistenceConflict?: boolean;
+  moatConflictSeverity?: 'NONE' | 'MODERATE' | 'SEVERE';
   tickRounder?: (price: number) => number;
 }
 
@@ -1782,13 +1842,29 @@ export function calculateVolatilityTargetedSizingAndStop(
     }
   }
 
-  const adjustedConvictionScore = Math.max(
+  const moatConflictSeverity: 'NONE' | 'MODERATE' | 'SEVERE' =
+    input.moatConflictSeverity ??
+    input.dispersionPenalty.moatConflictSeverity ??
+    (input.isMoatPersistenceConflict || input.dispersionPenalty.isMoatPersistenceConflict
+      ? 'MODERATE'
+      : 'NONE');
+
+  let adjustedConvictionScore = Math.max(
     10,
     Math.min(
       100,
       input.dispersionPenalty.adjustedConvictionScore - staleRfPenaltyPts
     )
   );
+
+  // Enforce Moat Persistence Conflict Score Cap so Score and Grade remain 100% coherent:
+  // - SEVERE (>50% gap): cap score at max 74 (Grade B)
+  // - MODERATE (35%-50% gap): cap score at max 79 (Grade A-)
+  if (moatConflictSeverity === 'SEVERE' && adjustedConvictionScore > 74) {
+    adjustedConvictionScore = 74;
+  } else if (moatConflictSeverity === 'MODERATE' && adjustedConvictionScore > 79) {
+    adjustedConvictionScore = 79;
+  }
 
   const finalConvictionGrade = resolveConvictionGrade(adjustedConvictionScore, {
     isHscFlagged: input.isHscFlagged,
@@ -1798,7 +1874,8 @@ export function calculateVolatilityTargetedSizingAndStop(
     maxAllowedStatus: input.sanityReport.maxAllowedStatus,
     sanityStatus: input.sanityReport.status,
     isRfStale: input.sanityReport.isRfStale,
-    preserveLegacySolidValueForStaleRf: true
+    preserveLegacySolidValueForStaleRf: true,
+    moatConflictSeverity
   });
 
   // -------------------------------------------------------------------------
@@ -1860,6 +1937,71 @@ export function calculateVolatilityTargetedSizingAndStop(
     finalMaxAllocationPct = Number(
       Math.max(8.0, Math.min(12.0, finalMaxAllocationPct)).toFixed(2)
     );
+  }
+
+  // -------------------------------------------------------------------------
+  // HARD GATE FOR ALLOCATION > 8.5% & MOAT PERSISTENCE CONFLICT CEILING
+  // - Allocation > 8.5% (up to 10.0% hard cap for Grade A+) is ONLY unlocked if ALL primary
+  //   fundamental models (Justified PBV / Sector Primary AND Multi-Stage RIM) independently sit
+  //   above current market price (Upside > 0%) AND there is no Moat Persistence Conflict.
+  // - If any primary fundamental model is at or below market price (Upside <= 0%), enforce a
+  //   dynamic conviction-based ceiling of 6.5%–8.0% (A+/A: 8.0%, A-: 7.25%, B/C: 6.5%).
+  // -------------------------------------------------------------------------
+  const hasExplicitPrimaryFundamentals =
+    typeof input.sectorPrimaryFairValueIdr === 'number' &&
+    input.sectorPrimaryFairValueIdr > 0 &&
+    typeof input.rimFairValueIdr === 'number' &&
+    input.rimFairValueIdr > 0;
+
+  const anyPrimaryFundamentalBelowMarket = hasExplicitPrimaryFundamentals
+    ? input.sectorPrimaryFairValueIdr! <= price || input.rimFairValueIdr! <= price
+    : false;
+
+  const allPrimaryFundamentalsAboveMarket = hasExplicitPrimaryFundamentals
+    ? input.sectorPrimaryFairValueIdr! > price &&
+      input.rimFairValueIdr! > price &&
+      moatConflictSeverity === 'NONE'
+    : moatConflictSeverity === 'NONE';
+
+  if (anyPrimaryFundamentalBelowMarket) {
+    const dynamicDivergentCeilingPct =
+      finalConvictionGrade === 'A+ (CORE CONVICTION)' ||
+      finalConvictionGrade === 'A (CORE CONVICTION)'
+        ? 8.0
+        : finalConvictionGrade === 'A- (SOLID VALUE)' ||
+          finalConvictionGrade === 'A (SOLID VALUE)'
+        ? 7.25
+        : 6.5;
+    if (finalMaxAllocationPct > dynamicDivergentCeilingPct) {
+      finalMaxAllocationPct = Number(dynamicDivergentCeilingPct.toFixed(2));
+      const belowModelName =
+        input.sectorPrimaryFairValueIdr! <= price && input.rimFairValueIdr! <= price
+          ? 'Justified PBV & Multi-Stage RIM'
+          : input.rimFairValueIdr! <= price
+          ? `Multi-Stage RIM (Rp ${Math.round(input.rimFairValueIdr!).toLocaleString('id-ID')})`
+          : `Justified PBV / Modul Sektor (Rp ${Math.round(input.sectorPrimaryFairValueIdr!).toLocaleString('id-ID')})`;
+      penaltyReasons.push(
+        `[FUNDAMENTAL_UPSIDE_HARD_GATE] Salah satu model fundamental utama (${belowModelName}) berada di bawah/setara harga pasar (Rp ${price.toLocaleString('id-ID')}, Upside ≤ 0%): alokasi > 8,5% dikunci dan plafon maksimal dibatasi secara dinamis pada ${dynamicDivergentCeilingPct.toFixed(2)}% (rentang 6,5%–8,0%).`
+      );
+    }
+  } else if (moatConflictSeverity === 'SEVERE') {
+    if (finalMaxAllocationPct > 6.5) {
+      finalMaxAllocationPct = 6.5;
+    }
+  } else if (moatConflictSeverity === 'MODERATE') {
+    if (finalMaxAllocationPct > 8.0) {
+      finalMaxAllocationPct = 8.0;
+    }
+  } else if (hasExplicitPrimaryFundamentals) {
+    // When explicit primary fundamentals are provided and both have Upside > 0%:
+    // Grade A+ unlocks up to 10.0% hard cap; Grade A/A-/B capped at <= 8.5%
+    const unanimousGradeCapPct =
+      allPrimaryFundamentalsAboveMarket && finalConvictionGrade === 'A+ (CORE CONVICTION)'
+        ? 10.0
+        : 8.5;
+    if (finalMaxAllocationPct > unanimousGradeCapPct) {
+      finalMaxAllocationPct = Number(unanimousGradeCapPct.toFixed(2));
+    }
   }
 
   // PART 4.2: Tier D (AVOID / SEVERELY OVERVALUED) or HSC locks Proyeksi Plafon = 0% (Dilarang Masuk)
@@ -2686,12 +2828,17 @@ export function computeAnchoredEffectiveRoe(
 
   // When ROE_TTM >= Ke:
   if (input.route === 'PURE_CYCLICAL' && !input.isStructuralBreakDetected) {
-    const cycNorm =
+    // Synchronized Fade-Adjusted ROE for Pure Cyclicals (40% ROE_TTM + 40% Mid-Cycle ROE + 20% Ke)
+    // Eliminates perpetuity contradiction vs Multi-Stage RIM so high-ROE cyclicals do not assume peak ROE forever
+    const rawMidCycle =
       typeof input.normalizedMidCycleRoePct === 'number' && input.normalizedMidCycleRoePct > 0
         ? input.normalizedMidCycleRoePct
-        : 0.80 * roeTtm + 0.20 * mean3Y;
+        : Math.abs(mean3Y - roeTtm) < 0.25 && roeTtm > ke + 2.0
+        ? (roeTtm + ke) / 2
+        : mean3Y;
+    const fadeAdjustedCycRoe = 0.40 * roeTtm + 0.40 * rawMidCycle + 0.20 * ke;
     const effectiveModelRoePct = Number(
-      Math.max(ke + 0.15, Math.min(32.0, cycNorm)).toFixed(2)
+      Math.max(ke + 0.15, Math.min(28.0, fadeAdjustedCycRoe)).toFixed(2)
     );
     return {
       roeTtmPct: roeTtm,
@@ -2699,7 +2846,7 @@ export function computeAnchoredEffectiveRoe(
       effectiveModelRoePct,
       isRoeBelowKe: false,
       isCyclicalRegimeDampened: false,
-      formulaExplanation: `Normalized Mid-Cycle ROE = ${effectiveModelRoePct.toFixed(2)}% (ROE TTM ${roeTtm.toFixed(1)}% ≥ Ke ${ke.toFixed(2)}%)`
+      formulaExplanation: `Fade-Adjusted Cyclical ROE (40% ROE TTM ${roeTtm.toFixed(1)}% + 40% Mid-Cycle ${rawMidCycle.toFixed(1)}% + 20% Ke ${ke.toFixed(2)}%) = ${effectiveModelRoePct.toFixed(2)}%`
     };
   }
 
@@ -2771,8 +2918,13 @@ export function detectStructuralBreak(
         (impliedHistPbvFromBandPrice > 0 ? impliedHistPbvFromBandPrice : currentPbv)
     ).toFixed(2)
   );
+  const pbvDiscountVsHistBandPct =
+    historicalPbv5YMean > 0
+      ? Number((((historicalPbv5YMean - currentPbv) / historicalPbv5YMean) * 100).toFixed(1))
+      : 0;
+
   const impliedHistRoeFromPbvBand =
-    historicalPbv5YMean > 1.15 && roeTtm < ke
+    historicalPbv5YMean >= 1.85 && pbvDiscountVsHistBandPct >= 35.0 && roeTtm < ke
       ? Number((historicalPbv5YMean * ke * 1.12).toFixed(2))
       : 0;
 
@@ -2787,11 +2939,6 @@ export function detectStructuralBreak(
   const roeDropRatioPct =
     historicalRoePct > 0
       ? Number((((historicalRoePct - roeTtm) / historicalRoePct) * 100).toFixed(1))
-      : 0;
-
-  const pbvDiscountVsHistBandPct =
-    historicalPbv5YMean > 0
-      ? Number((((historicalPbv5YMean - currentPbv) / historicalPbv5YMean) * 100).toFixed(1))
       : 0;
 
   const revenueOrAssetContractionPct = Number(

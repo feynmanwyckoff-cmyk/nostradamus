@@ -3173,12 +3173,12 @@ export function renderInspectorReportCanvas(
   ctx.fillStyle = isDangerBadge ? '#FB7185' : isPositiveBadge ? '#34D399' : '#FBBF24';
   ctx.fillText(verdictBadge, 78, vY + 15);
 
-  // Right-aligned AI Conviction Score (Strictly locked to post-penalty finalConvictionScore)
+  // Right-aligned Conviction Score (Strictly locked to post-penalty finalConvictionScore)
   const convScore = finalConvictionScore;
   ctx.fillStyle = '#F59E0B';
   ctx.font = '700 11.5px "Fira Code", monospace';
   ctx.textAlign = 'right';
-  ctx.fillText(`AI Conviction Score: ${convScore}/100`, LOGICAL_WIDTH - 68, vY + 15);
+  ctx.fillText(`Conviction Score: ${convScore}/100`, LOGICAL_WIDTH - 68, vY + 15);
   ctx.textAlign = 'left';
 
   vY += 36;
