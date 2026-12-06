@@ -1,15 +1,15 @@
 {
   "provenanceMode": "AUTOMATED_FETCH",
-  "generatedAt": "2026-12-05T04:09:41.106Z",
+  "generatedAt": "2026-12-06T05:30:54.539Z",
   "macroBenchmarks": {
     "sbn1YPct": 7.3,
     "sbn5YPct": 7.73,
     "sbn10YPct": 7.92,
-    "sbnAsOfDate": "2026-12-05",
+    "sbnAsOfDate": "2026-12-06",
     "provenanceMode": "AUTOMATED_FETCH",
     "source": "FUNDAMENTALS_JSON",
     "sourceLabel": "CNBC Sovereign Bond Feed (ID1YT/ID5YT/ID10YT)",
-    "note": "Kurva SBN aktual (1Y: 7.30% / 5Y: 7.73% / 10Y: 7.92%) ditarik otomatis via GitHub Actions (2026-12-05)."
+    "note": "Kurva SBN aktual (1Y: 7.30% / 5Y: 7.73% / 10Y: 7.92%) ditarik otomatis via GitHub Actions (2026-12-06)."
   },
   "tickers": {
     "MIKA": {
@@ -15990,7 +15990,7 @@
       "adtv20dIdr": 2155120445,
       "adtvAsOfDate": "2026-12-04",
       "adtvProvenanceMode": "AUTOMATED_FETCH",
-      "fetchedAt": "2026-12-05T04:09:41.106Z"
+      "fetchedAt": "2026-12-06T05:30:54.539Z"
     },
     "PSAT": {
       "ticker": "PSAT",
