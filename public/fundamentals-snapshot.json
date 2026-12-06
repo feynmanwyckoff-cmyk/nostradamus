@@ -1,6 +1,6 @@
 {
   "provenanceMode": "AUTOMATED_FETCH",
-  "generatedAt": "2026-12-06T05:35:25.531Z",
+  "generatedAt": "2026-12-06T05:37:23.524Z",
   "macroBenchmarks": {
     "sbn1YPct": 7.3,
     "sbn5YPct": 7.73,
@@ -10554,7 +10554,7 @@
       "adtv20dIdr": 5471340590,
       "adtvAsOfDate": "2026-12-04",
       "adtvProvenanceMode": "AUTOMATED_FETCH",
-      "fetchedAt": "2026-12-06T05:35:25.531Z"
+      "fetchedAt": "2026-12-06T05:37:23.524Z"
     },
     "ICON": {
       "ticker": "ICON",
